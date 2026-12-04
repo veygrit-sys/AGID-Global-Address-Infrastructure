@@ -1,4 +1,5 @@
 import { isEuropeanBorderSource } from '../src/lib/europeBorderSurveys';
+import { matchRegionalCoast } from '../src/lib/pearlRiverDelta';
 import { matchNationalIslandPoint } from './national-island-point-evidence';
 import sourceData from '../src/data/nationalIslandSupplement.json';
 import { needsIslandPolicyReview } from '../src/lib/disputedIslands';
@@ -18,6 +19,8 @@ const byPhysicalId = new Map<string, (typeof sourceData.sources)[number]>(source
 
 export function assessPackPoint(lat: number, lon: number, raw: PackHit | null,
   mappedInlandWater: boolean, pinnedSourceEdition: boolean): AgidIslandAssessment | undefined {
+  const coast = matchRegionalCoast(lat, lon);
+  if (coast?.requiresAgreement) return mappedInlandWater ? undefined : matchBundledIsland(lat, lon, coast);
   const primary = applyIslandPolicyToEvidence(lat, lon, raw ?? undefined);
   const shore = matchReviewedGeography(lat, lon);
   if (shore) {

@@ -48,12 +48,14 @@ export function AgidGeographySummary({ assessment: base, input, locale, manualPi
   const japanese = locale.startsWith('ja');
   const copy = geographyCopy[japanese ? 'ja' : 'en'];
   const displayLocale = Intl.DisplayNames.supportedLocalesOf([locale.replaceAll('_', '-')])[0] || 'en';
-  const { footprint, surface, regionCandidates, sources, status, island, territorialTopology } = assessment;
+  const { footprint, surface, regionCandidates, sources, status, island, territorialTopology, landBorder } = assessment;
   const names = React.useMemo(() => new Intl.DisplayNames([displayLocale], { type: 'region' }), [displayLocale]);
   const formatRegions = (codes: string[]) => codes.map(code =>
     /^[A-Z]{2}$/.test(code) ? names.of(code) || code : code).join(' / ');
   const statusRegions = new Set(assessment.borderNotices?.flatMap(n => n.codes));
   const showCandidates = regionCandidates.length > 0 && (!statusRegions.size || regionCandidates.some(c => !statusRegions.has(c)));
+  const disputeCodes = landBorder?.disputeCodes ?? [];
+  const otherCandidates = regionCandidates.some(code => !disputeCodes.includes(code));
   const islandRows = island ? islandDisplayRows(island, japanese, formatRegions, status === 'needs-confirmation' ? regionCandidates : []) : [];
   const topologyRows = territorialTopology ? territorialTopologyRows(territorialTopology, japanese, formatRegions, island) : [];
   const evidenceRows = [...topologyRows, ...islandRows];
@@ -70,7 +72,7 @@ export function AgidGeographySummary({ assessment: base, input, locale, manualPi
         )}
         {status !== 'unassessed' && <> · {copy.surface[surface]}</>}
       </p>
-      {!island && (!territorialTopology?.administration || territorialTopology.status !== 'inside') && showCandidates && (
+      {(!island || landBorder) && (!territorialTopology?.administration || territorialTopology.status !== 'inside') && showCandidates && otherCandidates && (
         <dl className="flex flex-wrap gap-x-1.5">
           <dt>{copy.candidates}</dt>
           <dd className="font-semibold">{formatRegions(regionCandidates)}</dd>
@@ -90,6 +92,12 @@ export function AgidGeographySummary({ assessment: base, input, locale, manualPi
       {assessment.administrativeArea?.joint && <p>{japanese ? '共同管轄区域' : 'Joint administrative area'} · {formatRegions(assessment.administrativeArea.codes)}</p>}
       {assessment.frontiers?.map(f => <p key={f.id}>{f.name} · {f.classification}</p>)}
       {assessment.administrativeSourceDisagreement && <p>{japanese ? 'この地点では国境資料の判定が分かれます。' : 'Boundary sources differ at this location.'}</p>}
+      {disputeCodes.length > 0 && (
+        <dl className="flex flex-wrap gap-x-1.5">
+          <dt>{japanese ? '係争区間に関係する国・地域' : 'Parties in the mapped dispute'}</dt>
+          <dd className="font-semibold">{formatRegions(disputeCodes)}</dd>
+        </dl>
+      )}
       {evidenceRows.length > 0 && (
         <dl>
           {evidenceRows.map(([label, value]) => (
@@ -99,7 +107,8 @@ export function AgidGeographySummary({ assessment: base, input, locale, manualPi
           ))}
         </dl>
       )}
-      <IslandEvidenceLinks urls={[...(assessment.borderNotices ?? []).map(n => n.url), ...(island?.evidenceUrls ?? []), ...(territorialTopology?.administration?.evidenceUrls ?? [])]} japanese={japanese} />
+      {landBorder?.reviewAreas?.length && <p>{japanese ? '境界資料を要確認' : 'Boundary evidence needs review'} · {landBorder.reviewAreas.join(' / ')}</p>}
+      <IslandEvidenceLinks urls={[...(assessment.borderNotices ?? []).map(n => n.url), ...(landBorder?.evidenceUrls ?? []), ...(island?.evidenceUrls ?? []), ...(territorialTopology?.administration?.evidenceUrls ?? [])]} japanese={japanese} />
       {status === 'unassessed' && <p>{copy.unassessed}</p>}
       {status === 'needs-confirmation' && <p>{assessment.borderNotices?.length || island?.status === 'disputed' || island?.status === 'unresolved'
         ? (japanese ? '配送先は受取人の指定を確認してください。' : 'Confirm the postal destination with the recipient.') : copy.confirm}</p>}

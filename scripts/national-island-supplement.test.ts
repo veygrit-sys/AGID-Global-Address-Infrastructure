@@ -87,3 +87,13 @@ test('reviewed Great Lakes islands and water agree across local pack and bundled
     assert.deepEqual(result.island?.countryCodes, []);
   }
 });
+
+test('the local pack respects the Megisti survey on islands, the mainland and source disagreements', () => {
+  const oldUnit = { ...hit, codes: ['TR'], sovereignCodes: ['TR'] };
+  for (const [lat, lon] of [[36.14, 29.58], [36.157, 29.504], [36.113, 29.637]]) {
+    assert.deepEqual(assessPackPoint(lat, lon, oldUnit, false, true)?.countryCodes, ['GR']);
+  }
+  for (const [lat, lon] of [[36.2, 29.64], [36.175, 29.59], [36.15, 29.59]]) {
+    assert.equal(assessPackPoint(lat, lon, oldUnit, false, true), undefined);
+  }
+});

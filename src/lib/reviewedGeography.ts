@@ -1,3 +1,4 @@
+import { matchRegionalCoast } from './pearlRiverDelta';
 import { oceaniaPolygonDetail } from './oceaniaPolygonDetail';
 import { northAmericanPolygonDetail } from './northAmericanPolygonDetail';
 import { caribbeanUsIslands } from './caribbeanUsReviewedGeography';
@@ -48,6 +49,8 @@ export function isReviewedGeographySource(source: string) {
 }
 
 export function matchReviewedGeography(lat: number, lon: number): ReviewedGeographyMatch | undefined {
+  // The regional coast is resolved with its own land/water agreement and footprint rules.
+  if (matchRegionalCoast(lat, lon)) return;
   const detail = oceaniaPolygonDetail.match(lat, lon) ?? northAmericanPolygonDetail.match(lat, lon)
     ?? caribbeanUsIslands.match(lat, lon) ?? canadianIslands.match(lat, lon) ?? africanSurveys.match(lat, lon);
   if (detail) return detail;

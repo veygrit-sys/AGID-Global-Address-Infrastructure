@@ -11,6 +11,7 @@ import { isReviewedShorelineSource } from './reviewedShorelines';
 import { chelemReviewSource, chelemSurveySource, isReviewedNaturalEarthIsland, queryIslandBorderReviewPolygons } from './islandBorderDisagreement';
 import { pointTerritorialTopology, type TerritorialTopology } from './territorialTopology';
 import { matchTerritorialAdministration, queryTerritorialExclavePolygons, type TerritorialExclaveMatch } from './territorialExclaves';
+import { matchLandBorderDisk, needsBorderConfirmation, type LandBorderMatch } from './indiaChinaLandBorders';
 import { type AgidIslandAssessment, applyIslandPolicyToEvidence } from './islandPolicy';
 import {
   queryGlobalIslandPolygons, globalIslandSource, globalInlandWaterSource, isGlobalInlandWater,
@@ -26,8 +27,7 @@ import {
 } from './countryMapUnits';
 import mapUnits from '../data/countryMapUnits.json';
 import buesingen from '../data/buesingenBoundary.json';
-import deltaData from '../data/pearlRiverDelta.json';
-import { pearlRiverDeltaWindows } from './pearlRiverDelta';
+import { matchRegionalCoast, regionalCoastWindows } from './pearlRiverDelta';
 import { classifyMapPolygon } from './indexedMapPolygon';
 import { haversineDistanceMeters, type PostalContextPosition } from './postalContextSpatial';
 
@@ -40,6 +40,7 @@ export interface AgidGeographicAssessment {
   status: 'mapped' | 'needs-confirmation' | 'unassessed';
   surface: 'land' | 'water' | 'boundary' | 'unknown';
   regionCandidates: string[];
+  landBorder?: LandBorderMatch;
   sources: Source[];
   footprint: { kind: 'manual-pin' | 'device-pin' | 'cell'; radiusMeters: number | null };
   boundaryAllowanceMeters: number;
@@ -64,11 +65,6 @@ export function reviewedAddressNeedsConfirmation(assessment?: AgidGeographicAsse
 
 const mapSource = { source: mapUnits.manifest.source_id, version: mapUnits.manifest.source_version };
 const oceanSource = { source: mapUnits.manifest.ocean.source_id, version: mapUnits.manifest.ocean.source_version };
-const deltaLand = { source: deltaData.manifest.source_id, version: deltaData.manifest.source_version };
-const deltaWater = {
-  source: `${deltaLand.source}+${deltaData.manifest.ocean.source_id}`,
-  version: `${deltaLand.version}+${deltaData.manifest.ocean.source_version}`,
-};
 const enclaveSource = {
   source: buesingen.manifest.source_id, version: buesingen.manifest.source_version,
   attribution: buesingen.manifest.attribution,
@@ -156,7 +152,8 @@ function contactOnEdge(center: PostalContextPosition, radius: number, ax: number
 }
 
 function contactEdges(rings: number[][][], disk: number[], center: PostalContextPosition, radius: number,
-  corners: PostalContextPosition[] | undefined, onTouch: (a: number[], b: number[], witness: PostalContextPosition) => void | boolean) {
+  corners: PostalContextPosition[] | undefined, onTouch?: (a: number[], b: number[], witness: PostalContextPosition) => void | boolean): boolean {
+  let touched = false;
   for (const ring of rings) {
     for (let i = 1; i < ring.length; i++) {
       const a = ring[i - 1], b = ring[i];
@@ -164,9 +161,12 @@ function contactEdges(rings: number[][][], disk: number[], center: PostalContext
       const box = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
       if (boxRelation(box, disk) === 'outside') continue;
       const witness = corners ? contactWithCell(corners, a[0], a[1], b[0], b[1], 1e-12) : contactOnEdge(center, radius, a[0], a[1], b[0], b[1]);
-      if (witness && onTouch(a, b, witness) === true) return;
+      if (!witness) continue;
+      touched = true;
+      if (!onTouch || onTouch(a, b, witness) === true) return true;
     }
   }
+  return touched;
 }
 
 type GeographicFootprint = ReturnType<typeof footprint>;
@@ -175,6 +175,7 @@ function assessReviewedFootprint(location: GeographicFootprint, radius: number |
   boundaryAllowanceMeters: number): AgidGeographicAssessment | undefined {
   const { center, kind, radiusMeters } = location;
   const [lon, lat] = center;
+  if (matchRegionalCoast(lat, lon)) return;
   const point = matchReviewedGeography(lat, lon);
   if (!point && (radius === null || radius === 0 || radius > 500_000)) return;
   const disk = diskBounds(center, radius ?? 0);
@@ -325,10 +326,14 @@ function assessBaseGeography(location: GeographicFootprint, boundaryAllowanceMet
     if (!s) return;
     sources.set(s.source, { source: s.source, version: s.version, ...(s.attribution && { attribution: s.attribution }) });
   };
+  let border = point.landBorder;
+  addSource(border);
+  addSource(point.coastalUncertainty);
   addSource(land); addSource(water); addSource(admin); addSource(island);
   const radius = radiusMeters === null ? null : Math.min(Math.PI * EARTH_RADIUS, radiusMeters + boundaryAllowanceMeters);
   const fullInlandWater = inlandWater && radius !== null && (radius === 0 || isGlobalInlandWater(lat, lon, radius));
-  let topology = water && !land ? undefined : pointTerritorialTopology(lat, lon, island);
+  const unresolvedSurface = point.coastalUncertainty || (point.landBorder && !land && !water);
+  let topology = unresolvedSurface || (water && !land) ? undefined : pointTerritorialTopology(lat, lon, island);
   const conflictingShore = island?.source === chelemReviewSource;
   const centerTopology = topology;
   let touchesTerritory = false;
@@ -347,8 +352,17 @@ function assessBaseGeography(location: GeographicFootprint, boundaryAllowanceMet
       addSource(fullLandform);
       if (surface === 'unknown') surface = 'land';
     }
+    // Administrative evidence takes precedence for country candidates. Keep
+    // surface evidence independent, including where a frontier follows water.
+    if (border) {
+      if (!border.partialCoverage) candidates.clear();
+      border.codes.forEach(code => candidates.add(code));
+      addSource(border);
+      review ||= needsBorderConfirmation(border);
+    }
     return {
-      status: !sources.size ? 'unassessed' : review || island?.status === 'disputed' || island?.status === 'unresolved' ? 'needs-confirmation' : 'mapped',
+      ...(border && { landBorder: border }),
+      status: !sources.size ? 'unassessed' : review || point.coastalUncertainty || island?.status === 'disputed' || island?.status === 'unresolved' ? 'needs-confirmation' : 'mapped',
       ...(topology && { territorialTopology: {
         ...topology,
         status: radius === null || (radius > 0 && (review || touchesTerritory || topology.status === 'boundary'))
@@ -370,6 +384,10 @@ function assessBaseGeography(location: GeographicFootprint, boundaryAllowanceMet
   }
 
   const disk = diskBounds(center, radius);
+  if (radius > 0) {
+    border = matchLandBorderDisk(lat, lon, box => boxRelation(box, disk) !== 'outside',
+      ring => contactEdges([ring], disk, center, radius, boundaryAllowanceMeters === 0 ? location.corners : undefined));
+  }
   let partialCoverage = inlandWater && !fullInlandWater;
   let touchesWater = false;
   let touchesAdmin = admin?.relation === 'boundary';
@@ -481,7 +499,8 @@ function assessBaseGeography(location: GeographicFootprint, boundaryAllowanceMet
     }
   }
 
-  for (const window of pearlRiverDeltaWindows) {
+  for (const window of regionalCoastWindows) {
+    const { land: deltaLand, water: deltaWater } = window;
     const relation = boxRelation(window.bbox, disk);
     if (relation === 'crosses') {
       if (partialWindow(window.bbox, deltaWater)) {
@@ -565,6 +584,11 @@ function assessBaseGeography(location: GeographicFootprint, boundaryAllowanceMet
           const x = issuanceLongitude((a[1] + b[1]) / 2, (a[0] + b[0]) / 2);
           const y = (a[1] + b[1]) / 2;
           if (tier === 'ordinary' && isJapaneseIslandReviewArea(y, x)) return;
+          // Coarse minor-island units in this reviewed strait attach Greek
+          // islands to the opposite coast. Use the intersected survey edges.
+          if (tier === 'ordinary' && regionalCoastWindows.some(w => w.requiresAgreement
+            && boxRelation(w.bbox, [Math.min(a[0], b[0]), Math.min(a[1], b[1]),
+              Math.max(a[0], b[0]), Math.max(a[1], b[1])]) === 'inside')) return;
           const rawSource = feature.source && feature.version ? {source: feature.source, version: feature.version} : defaultSource;
           const match = applyIslandPolicyToEvidence(y, x, rawSource ? {
             codes: feature.codes ?? [], ...rawSource,
@@ -586,7 +610,7 @@ function assessBaseGeography(location: GeographicFootprint, boundaryAllowanceMet
     inspectIslandEdges(queryDisputedIslandPolygons(disk), 'policy');
     inspectIslandEdges(queryRevisedIslandPolygons(disk), 'policy');
     // Regional data already inspected above has the more detailed shore and border here.
-    const regional = pearlRiverDeltaWindows.some(w => boxRelation(w.bbox, disk) === 'inside') ||
+    const regional = regionalCoastWindows.some(w => boxRelation(w.bbox, disk) === 'inside') ||
       reviewedCoastalWindows.some(w => boxRelation(w.bbox, disk) === 'inside');
     if (!regional && island?.status !== 'japan-position') {
       // These political rings can fill lakes in an otherwise continuous island.

@@ -4,6 +4,7 @@ import { frontierAreaAt } from './europeFrontierAreas';
 import { europeLandSource, europeOceanSource, isEuropeanOpenWater, matchEuropeLandUnits } from './europeOverview';
 import { matchDisputedIsland } from './disputedIslands';
 import { applyIslandPolicyToEvidence, matchBundledIsland, copyIslandAssessment, type AgidIslandAssessment } from './islandPolicy';
+import { copyLandBorder, matchLandBorderPoint, needsBorderConfirmation, type LandBorderMatch } from './indiaChinaLandBorders';
 import { isJapaneseIslandReviewArea } from './japaneseIslandView';
 import { matchTerritorialAdministration, matchTerritorialExclave } from './territorialExclaves';
 import { globalInlandWaterSource, globalIslandSource, isGlobalInlandWater, legacyIslandAtInlandWater, matchGlobalLandform } from './globalIslands';
@@ -21,7 +22,7 @@ import { parseAGIDCode, wrapCanonicalAGID } from './agid16';
 export { normalizeAGIDCode, toAGID16, toLegacyAGID } from './agid16';
 import { COUNTRY_REGIONS, LAND_REGIONS, SEA_REGIONS } from './regions';
 import { hasCountryMapUnit, matchCountryMapUnits, matchReviewedCoastalWater, type CountryMapUnitMatch } from './countryMapUnits';
-import { matchPearlRiverDelta } from './pearlRiverDelta';
+import { matchRegionalCoast } from './pearlRiverDelta';
 import { matchBuesingenBoundary } from './buesingenBoundary';
 import { mayHaveReviewedGeography } from './reviewedGeographyCoverage';
 export { COUNTRY_REGIONS, LAND_REGIONS, SEA_REGIONS };
@@ -276,8 +277,10 @@ export interface AGIDResult {
   regionPolygon?: number[][];
   island?: AgidIslandAssessment;
   mapUnitMatch?: CountryMapUnitMatch;
-  waterMatch?: Pick<CountryMapUnitMatch, 'source' | 'version'>;
+  waterMatch?: Pick<CountryMapUnitMatch, 'source' | 'version' | 'attribution'>;
+  coastalUncertainty?: Pick<CountryMapUnitMatch, 'source' | 'version' | 'attribution'>;
   administrativeMatch?: CountryMapUnitMatch;
+  landBorder?: LandBorderMatch;
   face: number;
   quantX: number;
   quantY: number;
@@ -356,6 +359,8 @@ export function encodeAGID(lat: number, lon: number): AGIDResult {
     ...(region.island && { island: region.island }),
     ...(region.mapUnitMatch && { mapUnitMatch: region.mapUnitMatch }),
     ...(region.waterMatch && { waterMatch: region.waterMatch }),
+    ...(region.landBorder && { landBorder: region.landBorder }),
+    ...(region.coastalUncertainty && { coastalUncertainty: region.coastalUncertainty }),
     ...(region.administrativeMatch && { administrativeMatch: region.administrativeMatch }),
     face,
     quantX: qx,
@@ -601,8 +606,10 @@ interface RegionInfo {
   polygon?: number[][];
   island?: AgidIslandAssessment;
   mapUnitMatch?: CountryMapUnitMatch;
-  waterMatch?: Pick<CountryMapUnitMatch, 'source' | 'version'>;
+  waterMatch?: Pick<CountryMapUnitMatch, 'source' | 'version' | 'attribution'>;
+  coastalUncertainty?: Pick<CountryMapUnitMatch, 'source' | 'version' | 'attribution'>;
   administrativeMatch?: CountryMapUnitMatch;
+  landBorder?: LandBorderMatch;
 }
 
 let LAST_RESULT: RegionInfo | null = null;
@@ -611,8 +618,10 @@ const mapUnitNames = new Map(COUNTRIES.map(c => [c.code, c.name]));
 function copyRegionInfo(result: RegionInfo): RegionInfo {
   const copy = { ...result };
   if (copy.polygon) copy.polygon = copy.polygon.map(point => [...point]);
+  if (copy.landBorder) copy.landBorder = copyLandBorder(copy.landBorder);
   if (copy.island) copy.island = copyIslandAssessment(copy.island);
   if (copy.mapUnitMatch) copy.mapUnitMatch = { ...copy.mapUnitMatch, codes: [...copy.mapUnitMatch.codes] };
+  if (copy.coastalUncertainty) copy.coastalUncertainty = { ...copy.coastalUncertainty };
   if (copy.waterMatch) copy.waterMatch = { ...copy.waterMatch };
   if (copy.administrativeMatch) copy.administrativeMatch = { ...copy.administrativeMatch, codes: [...copy.administrativeMatch.codes] };
   return copy;
@@ -625,6 +634,17 @@ function rememberRegion(lat: number, lon: number, result: RegionInfo): RegionInf
     result = {...result, prefix, name: local.codes.length === 1 ? mapUnitNames.get(prefix) ?? local.name : local.name,
       administrativeMatch: {source:local.source,version:local.version,attribution:local.attribution,
         relation:local.relation,codes:local.codes}};
+  }
+  const border = matchLandBorderPoint(lat, lon);
+  if (border) {
+    result.landBorder = border;
+    if (!result.waterMatch) {
+      const prefix = needsBorderConfirmation(border) ? 'BORDER_UNRESOLVED' : border.codes[0];
+      result.prefix = prefix;
+      result.name = prefix === 'BORDER_UNRESOLVED' ? 'Border area requiring confirmation' : (mapUnitNames.get(prefix) ?? prefix);
+      result.isSea = false;
+      delete result.polygon;
+    }
   }
   LAST_LAT = lat;
   LAST_LON = lon;
@@ -1061,6 +1081,14 @@ export function getRegionInfo(lat: number, lon: number): RegionInfo {
   const normLon = issuanceLongitude(lat, lon);
 
   if (LAST_RESULT && lat === LAST_LAT && normLon === LAST_LON) return copyRegionInfo(LAST_RESULT);
+  const coast = mayHaveReviewedGeography(lat, normLon) ? matchRegionalCoast(lat, normLon) : undefined;
+  if (coast?.requiresAgreement && coast.surface === 'unknown') {
+    const { source, version, attribution } = coast;
+    return rememberRegion(lat, normLon, {
+      prefix: 'ISLAND_UNRESOLVED', name: 'Coastal source disagreement', gridSize: 4.4, isSea: false,
+      coastalUncertainty: { source, version, attribution },
+    });
+  }
   const shoreline = matchReviewedGeography(lat, normLon);
   if (shoreline) {
     // Use the policy record first if a reviewed window includes a disputed feature.
@@ -1069,7 +1097,7 @@ export function getRegionInfo(lat: number, lon: number): RegionInfo {
     const { source, version, attribution, relation } = shoreline;
     const evidence = { source, version, attribution };
     if (island?.status === 'disputed' || island?.claimantCodes?.length) {
-      const region = baseRegion(lat, normLon);
+      const region = baseRegion(lat, normLon, coast);
       const hint = shoreline.territoryPrefix
         ? { ...region, prefix: shoreline.territoryPrefix, isSea: false } : region;
       return rememberRegion(lat, normLon, islandRegion(hint, island));
@@ -1093,11 +1121,11 @@ export function getRegionInfo(lat: number, lon: number): RegionInfo {
       ...(shoreline.surface === 'land' && { mapUnitMatch: { ...evidence, relation, codes: [...shoreline.codes] } }),
     });
   }
-  let island = matchBundledIsland(lat, normLon);
+  let island = matchBundledIsland(lat, normLon, coast ?? null);
   if (!island && isJapaneseIslandReviewArea(lat, normLon)) {
     return rememberRegion(lat, normLon, lookupRegionalHint(lat, normLon, true));
   }
-  const region = baseRegion(lat, normLon);
+  const region = baseRegion(lat, normLon, coast);
   const swiss = matchBuesingenBoundary(lat, normLon);
   let administration = swiss ?? matchTerritorialAdministration(lat, normLon);
   // The cadastral and enclave surveys take priority. A generalized map unit
@@ -1154,19 +1182,18 @@ export function getRegionInfo(lat: number, lon: number): RegionInfo {
       island.relation = administration.relation;
     }
   }
-  // The detailed Pearl Delta and Japanese coastal surveys take priority over a generalized shoreline.
-  const delta = island && matchPearlRiverDelta(lat, normLon);
-  if (!island || (delta && delta.surface !== 'land') ||
+  // The detailed regional shoreline surveys take priority over a generalized shoreline.
+  if (!island || (coast && coast.surface !== 'land') ||
       (region.waterMatch && island.source.startsWith('natural-earth-global-island'))) {
     return rememberRegion(lat, normLon, region);
   }
   if (!administration && island.status === 'mapped' && island.source === globalIslandSource.source
-      && delta?.surface === 'land' && delta.codes.length && !sameMapCodes(island.countryCodes, delta.codes)) {
-    island.countryCodes = [...delta.codes];
+      && coast?.surface === 'land' && coast.codes.length && !sameMapCodes(island.countryCodes, coast.codes)) {
+    island.countryCodes = [...coast.codes];
     delete island.sovereignCodes;
-    island.source = delta.source;
-    island.version = delta.version;
-    island.relation = delta.relation;
+    island.source = coast.source;
+    island.version = coast.version;
+    island.relation = coast.relation;
   }
   return rememberRegion(lat, normLon, islandRegion(region, island));
 }
@@ -1201,7 +1228,7 @@ function islandRegion(region: RegionInfo, island: AgidIslandAssessment): RegionI
   };
 }
 
-function baseRegion(lat: number, normLon: number): RegionInfo {
+function baseRegion(lat: number, normLon: number, coast: ReturnType<typeof matchRegionalCoast>): RegionInfo {
   // 1. POLAR SPECIAL RULE (Fast exit)
   if (lat > 89.95) return { prefix: "ARCT", isSea: true, gridSize: 4.4, name: "North Pole", polygon: [[-180, 89.9],[-180, 90],[180, 90],[180, 89.9],[-180, 89.9]] };
   if (lat < -85.0) return { prefix: "AQ", isSea: false, gridSize: 4.4, name: "Antarctica" };
@@ -1217,14 +1244,14 @@ function baseRegion(lat: number, normLon: number): RegionInfo {
 
 
 
-  const european = matchEuropeLandUnits(lat, normLon);
+  const european = coast ? undefined : matchEuropeLandUnits(lat, normLon);
   if (european) {
     const confirmed = european.relation === 'inside' && european.codes.length === 1;
     const prefix = confirmed ? european.codes[0] : 'SHORELINE_UNRESOLVED';
     const name = confirmed ? mapUnitNames.get(prefix) ?? prefix : 'Unconfirmed boundary region';
     return { prefix, name, isSea: false, gridSize: 4.4, mapUnitMatch: european };
   }
-  if (isEuropeanOpenWater([normLon, lat, normLon, lat])) {
+  if (!coast && isEuropeanOpenWater([normLon, lat, normLon, lat])) {
     return { ...lookupRegionalHint(lat, normLon, true), waterMatch: europeOceanSource };
   }
   if (!mayHaveReviewedGeography(lat, normLon)) {
@@ -1234,9 +1261,9 @@ function baseRegion(lat: number, normLon: number): RegionInfo {
   // Positive polygon evidence takes precedence over rectangular land and sea
   // hints. An exact shared edge retains all matching units and uses the first
   // ISO code for the deterministic prefix required by the legacy wire format.
-  const delta = matchPearlRiverDelta(lat, normLon);
-  const mapUnitMatch = delta?.surface === 'land' && delta.codes.length > 0
-    ? { source: delta.source, version: delta.version, codes: delta.codes, relation: delta.relation }
+  const mapUnitMatch = coast?.surface === 'land' && coast.codes.length > 0
+    ? { source: coast.source, version: coast.version, codes: coast.codes, relation: coast.relation,
+        ...(coast.attribution && { attribution: coast.attribution }) }
     : matchCountryMapUnits(lat, normLon);
   if (mapUnitMatch) {
     const prefix = mapUnitMatch.codes[0];
@@ -1245,8 +1272,8 @@ function baseRegion(lat: number, normLon: number): RegionInfo {
     };
   }
 
-  const waterMatch = delta?.surface === 'water'
-    ? { source: delta.source, version: delta.version }
+  const waterMatch = coast?.surface === 'water'
+    ? { source: coast.source, version: coast.version, ...(coast.attribution && { attribution: coast.attribution }) }
     : matchReviewedCoastalWater(lat, normLon);
   const result = lookupRegionalHint(lat, normLon, Boolean(waterMatch));
   if (waterMatch) result.waterMatch = waterMatch;
