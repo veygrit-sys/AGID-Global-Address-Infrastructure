@@ -93,7 +93,9 @@ test('surveyed South American mainland and islands return the country at the pin
       assert.deepEqual(result.regionCandidates, [code], place);
       assert.equal(result.territorialTopology?.landform, form, place);
       assert.equal(result.deliveryRegion, null, place);
-      assert.ok(result.sources.some(source => source.source.startsWith('south-america-review+')), place);
+      const nationalSurvey = ['Île Royale', 'Île Saint-Joseph', 'Île du Diable'].includes(place);
+      assert.ok(result.sources.some(({ source }) => nationalSurvey
+        ? source === 'ign-bdtopo-iles-du-salut' : source.startsWith('south-america-review+')), place);
       if (form === 'island') {
         assert.deepEqual(result.island?.countryCodes, [code], place);
         assert.deepEqual(result.island?.sovereignCodes, [code === 'GF' ? 'FR' : code], place);

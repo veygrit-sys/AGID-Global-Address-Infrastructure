@@ -81,11 +81,13 @@ test('Caribbean and Pacific island pins and inter-island waters through both iss
     ['Saipan', 15.18, 145.75, 'MP'], ['Upolu', -13.92, -171.75, 'WS'],
     ['Tutuila', -14.32, -170.73, 'AS'],
   ] as const;
+  const caribbeanWater = { source: 'europe-mediterranean-overseas-shorelines', version: 'GSHHG 2.3.7 + FieldMaps USGS/LSIB 2025-07-29' };
+  const pacificWater = { source: ocean, version };
   const water = [
-    ['Anguilla Channel', 18.15, -63.08], ['Saint Barthelemy Channel', 17.97, -62.91],
-    ['Virgin Islands channel', 18.48, -64.44], ['Guam–Rota channel', 13.91, 145.02],
-    ['Saipan Channel', 15.085, 145.65], ['Apolima Strait', -13.84, -172.14],
-    ['Upolu–Tutuila passage', -14.1, -171.2],
+    ['Anguilla Channel', 18.15, -63.08, caribbeanWater], ['Saint Barthelemy Channel', 17.97, -62.91, caribbeanWater],
+    ['Virgin Islands channel', 18.48, -64.44, caribbeanWater], ['Guam–Rota channel', 13.91, 145.02, pacificWater],
+    ['Saipan Channel', 15.085, 145.65, pacificWater], ['Apolima Strait', -13.84, -172.14, pacificWater],
+    ['Upolu–Tutuila passage', -14.1, -171.2, pacificWater],
   ] as const;
   for (const issue of [encodeAGID, encodeAGID16]) {
     for (const [name, lat, lon, code] of land) {
@@ -94,10 +96,12 @@ test('Caribbean and Pacific island pins and inter-island waters through both iss
       assert.equal(result.isSea, false, name);
       assert.deepEqual(result.mapUnitMatch?.codes, [code], name);
     }
-    for (const [name, lat, lon] of water) {
+    for (const [name, lat, lon, source] of water) {
       const result = issue(lat, lon);
       assert.equal(result.isSea, true, name);
-      assert.deepEqual(result.waterMatch, { source: ocean, version }, name);
+      assert.equal(result.waterMatch?.source, source.source, name);
+      assert.equal(result.waterMatch?.version, source.version, name);
+      assert.equal(result.mapUnitMatch, undefined, name);
     }
   }
 });
