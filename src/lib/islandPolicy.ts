@@ -1,3 +1,4 @@
+import { matchReviewedGeography } from './reviewedGeography';
 import { matchIslandBorderReview } from './islandBorderDisagreement';
 import { matchTerritorialExclave } from './territorialExclaves';
 import { issuanceLongitude } from './agidProjection';
@@ -19,6 +20,7 @@ export interface AgidIslandAssessment {
   status: 'mapped' | 'japan-position' | 'disputed' | 'unresolved';
   countryCodes: string[];
   sovereignCodes?: string[];
+  administrationKind?: 'condominium';
   claimantCodes?: string[];
   administeringCode?: string | null;
   territory?: string;
@@ -55,6 +57,8 @@ export function applyIslandPolicyToEvidence(lat: number, lon: number, evidence?:
   // Around these reviewed islands Japan's shoreline outranks generalized
   // depictions from other editions. A gap or open water carries no island assignment.
   if (isJapaneseIslandReviewArea(lat, lon)) return undefined;
+  const shoreline = matchReviewedGeography(lat, lon);
+  if (shoreline?.policySurvey) return shoreline.island;
   const revised = matchRevisedIslandRegion(lat, lon);
   if (revised) return {
     status: 'mapped', countryCodes: [revised.code], sovereignCodes: [revised.code], relation: revised.relation,
@@ -67,6 +71,7 @@ export function applyIslandPolicyToEvidence(lat: number, lon: number, evidence?:
     territory: dispute.territory, territoryJa: dispute.territoryJa, claimScope: dispute.claimScope,
     evidenceUrls: dispute.evidenceUrls, relation: dispute.relation, source: dispute.source, version: dispute.version,
   };
+  if (shoreline) return shoreline.island;
   const borderReview = matchIslandBorderReview(lat, lon);
   if (borderReview) return borderReview;
   // These reviewed features intersect an administrative territory with a physical
