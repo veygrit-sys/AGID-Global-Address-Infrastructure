@@ -1,7 +1,10 @@
+import { frontiersForRegion } from './europeFrontierAtlas';
+import { selectedGeographyInput } from './agidSelection';
 import { decodeAGID, encodeAGID, encodeAGID16, getCellPolygon, normalizeAGIDCode, type AGIDResult } from './agid';
-import { needsBorderConfirmation } from './indiaChinaLandBorders';
+import { territorialTopologyRows } from './territorialTopologyDisplay';
 import { islandDisplayRows } from './islandDisplay';
-import { assessAgidGeography, type AgidGeographyInput, type AgidGeographicAssessment } from './geographicAssessment';
+import { assessAgidGeography, assessAgidGeographyWithFrontiers, type AgidGeographicAssessment, type AgidGeographyInput } from './geographicAssessment';
+import { needsBorderConfirmation } from './indiaChinaLandBorders';
 import { resolveAgidLocal } from './agidLocalResolver';
 import {
   buildAgidResolverConformanceSuite,
@@ -46,7 +49,7 @@ const HELP_TEXT = `AGID CLI ${AGID_CLI_VERSION}
 Usage:
   agid encode --lat <lat> --lon <lon> [--id-length 12|16] [--json]
   agid decode <AGID> [--json]
-  agid geography (--lat <lat> --lon <lon> [--accuracy-meters <m>] | <AGID>) [--json]
+  agid geography (--lat <lat> --lon <lon> [--accuracy-meters <m>] | <AGID> | --borders-of <code>) [--json]
   agid validate <AGID> [--json]
   agid resolve <AGID|AGID-S|lat,lon|address text> [--country <code>] [--language <tab>] [--json]
   agid polygon <AGID> [--geojson|--json]
@@ -223,9 +226,10 @@ function borderSummary(geography?: AgidGeographicAssessment): Partial<Pick<AGIDR
 }
 
 function agidSummary(result: AGIDResult, footprint?: AgidGeographicAssessment) {
-  const geography = footprint ?? (result.landBorder
-    ? assessAgidGeography({ kind: 'pin', lat: result.lat, lon: result.lon }) : undefined);
+  const geography = footprint ?? assessAgidGeography(selectedGeographyInput(result));
+  const { territorialTopology } = geography;
   return {
+    ...(territorialTopology && { territorialTopology }),
     id: result.id,
     prefix: result.prefix,
     regionCode: result.regionCode,
@@ -258,7 +262,9 @@ function decodeSummary(input: string) {
   if (!decoded) return null;
   const region = encodeAGID(decoded.lat, decoded.lon);
   const geography = assessAgidGeography({ kind: 'cell', id: normalized });
+  const { territorialTopology } = geography;
   return {
+    ...(territorialTopology && { territorialTopology }),
     id: normalized,
     prefix: decoded.prefix,
     regionCode: region.regionCode,
@@ -282,6 +288,9 @@ function decodeSummary(input: string) {
 
 function geoJsonFeature(summary: ReturnType<typeof decodeSummary> | ReturnType<typeof agidSummary>) {
   if (!summary) return null;
+  // GeoJSON describes the cell polygon, even for an original coordinate input.
+  const territorialTopology = 'polygon' in summary
+    ? summary.territorialTopology : assessAgidGeography({ kind: 'cell', id: summary.id }).territorialTopology;
   const polygon = 'polygon' in summary && summary.polygon
     ? summary.polygon
     : getCellPolygon(summary.cell.face, summary.cell.qx, summary.cell.qy);
@@ -291,6 +300,7 @@ function geoJsonFeature(summary: ReturnType<typeof decodeSummary> | ReturnType<t
     type: 'Feature',
     properties: {
       agid: summary.id,
+      ...(territorialTopology && { territorialTopology }),
       prefix: summary.prefix,
       regionCode: summary.regionCode,
       regionName: summary.regionName,
@@ -304,11 +314,16 @@ function geoJsonFeature(summary: ReturnType<typeof decodeSummary> | ReturnType<t
   };
 }
 
+function topologyHuman(topology: AgidGeographicAssessment['territorialTopology'], island?: AgidGeographicAssessment['island']) {
+  return topology ? territorialTopologyRows(topology, false, codes => codes.join(', '), island).map(([label, value]) => `${label}: ${value}`) : [];
+}
+
 function encodeHuman(summary: ReturnType<typeof agidSummary>) {
   return [
     `AGID: ${summary.id}`,
     `Issued ID prefix: ${summary.prefix}`,
     `Regional lookup hint: ${summary.regionName} (${summary.regionCode})`,
+    ...topologyHuman(summary.territorialTopology, summary.island),
     ...(summary.landBorder ? [`Administrative candidates for pin: ${summary.landBorder.codes.join(', ')}`] : []),
     ...(summary.island ? islandDisplayRows(summary.island, false, codes => codes.join(', ')).map(([label, value]) => `${label}: ${value}`) : []),
     `Type: ${summary.type}`,
@@ -323,6 +338,7 @@ function decodeHuman(summary: NonNullable<ReturnType<typeof decodeSummary>>) {
   return [
     `AGID: ${summary.id}`,
     `Valid: yes`,
+    ...topologyHuman(summary.territorialTopology),
     `Issued ID prefix: ${summary.prefix}`,
     `${summary.landBorder ? 'Cell-centre lookup hint' : 'Regional lookup hint'}: ${summary.regionName} (${summary.regionCode})`,
     ...(summary.landBorder ? [`Administrative candidates for cell: ${summary.landBorder.codes.join(', ')}`] : []),
@@ -741,10 +757,17 @@ async function handleEncode(parsed: ParsedArgs): Promise<AgidCliRunResult> {
   return ok(encodeHuman(result));
 }
 
-function handleGeography(parsed: ParsedArgs, stdin?: string): AgidCliRunResult {
+async function handleGeography(parsed: ParsedArgs, stdin?: string): Promise<AgidCliRunResult> {
   try {
     const coord = coordinateFromFlags(parsed.flags);
     const id = getInput(parsed, stdin);
+    const region = getFlagString(parsed.flags, 'borders-of');
+    if (region) {
+      if (coord || id || parsed.flags['accuracy-meters'] !== undefined) return fail('Supply only a country or territory with --borders-of.');
+      const frontiers = await frontiersForRegion(region);
+      return outputFormat(parsed.flags) === 'json' ? ok(json(withCliSchema('geography', { region: region.toUpperCase(), frontiers }), Boolean(parsed.flags.pretty)))
+        : ok(frontiers.map(f => [f.id,f.name,f.classification].join('  ')).join('\n')+'\n');
+    }
     if ((!coord && !id) || (coord && id)) return fail('Supply either --lat and --lon or a single AGID.');
     const accuracy = getFlag(parsed.flags, 'accuracy-meters');
     let input: AgidGeographyInput;
@@ -757,7 +780,7 @@ function handleGeography(parsed: ParsedArgs, stdin?: string): AgidCliRunResult {
     } else {
       input = coord ? { kind: 'pin', ...coord, method: 'manual' } : { kind: 'cell', id };
     }
-    const assessment = assessAgidGeography(input);
+    const assessment = await assessAgidGeographyWithFrontiers(input);
     if (outputFormat(parsed.flags) === 'json') {
       return ok(json(withCliSchema('geography', { ...assessment }), Boolean(parsed.flags.pretty)));
     }
@@ -765,11 +788,17 @@ function handleGeography(parsed: ParsedArgs, stdin?: string): AgidCliRunResult {
       `Footprint: ${assessment.footprint.kind}`,
       `Status: ${assessment.status}`,
       `Surface: ${assessment.surface}`,
+      ...topologyHuman(assessment.territorialTopology, assessment.island),
+      ...(assessment.frontiers ?? []).map(f => [f.name,f.classification].join(" · ")),
+      ...(assessment.administrativeSourceDisagreement ? ['Boundary sources differ at this location.'] : []),
       ...(assessment.island
         ? islandDisplayRows(assessment.island, false, codes => codes.join(', '),
           assessment.status === 'needs-confirmation' ? assessment.regionCandidates : []).map(([label, value]) => `${label}: ${value}`)
         : [`Map regions: ${assessment.regionCandidates.join(', ') || 'none'}`]),
-      ...(assessment.island?.evidenceUrls ?? []),
+      ...(assessment.borderNotices ?? []).map(n => [n.name, n.kind, ...n.codes].join(' · ')),
+      ...(assessment.adjacentRegions?.length ? ['Countries along the mapped boundary: ' + assessment.adjacentRegions.join(', ')] : []),
+      ...(assessment.mapDisagreement ? ['Administrative boundary maps differ.'] : []),
+      ...new Set([...(assessment.borderNotices ?? []).map(n => n.url), ...(assessment.island?.evidenceUrls ?? []), ...(assessment.territorialTopology?.administration?.evidenceUrls ?? [])]),
       '',
     ].join('\n'));
   } catch (error) {
