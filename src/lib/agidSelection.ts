@@ -1,6 +1,6 @@
 import { decodeAGID, encodeAGID, getCellPolygon, normalizeAGIDCode, type AGIDResult } from './agid';
 import { AGID_TOTAL_LENGTH } from './agidContract';
-import type { AgidGeographyInput } from './geographicAssessment';
+import { assessAgidGeography, confirmedGeographicCountry, type AgidGeographyInput } from './geographicAssessment';
 
 type AgidLike = {
   id?: string;
@@ -42,6 +42,10 @@ export function selectedGeographyInput(result: AGIDResult): AgidGeographyInput {
     method: result.coordinateSource === 'device' ? 'device' : 'manual',
     accuracyMeters: result.accuracyMeters,
   };
+}
+
+export function confirmedSelectionCountry(result: AGIDResult): string {
+  return confirmedGeographicCountry(assessAgidGeography(selectedGeographyInput(result))) ?? '';
 }
 
 export function restoreAgidSelection(saved: AgidLike): AGIDResult | null {

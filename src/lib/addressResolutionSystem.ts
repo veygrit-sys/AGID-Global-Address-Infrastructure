@@ -1,3 +1,4 @@
+import { assessAgidGeography, confirmedGeographicCountry } from './geographicAssessment';
 import {
   analyzeAddress,
   normalizeApiAddress,
@@ -17,12 +18,9 @@ import {
 import {
   encodeAGID,
   decodeAGID,
+  normalizeAGIDCode,
   type AGIDResult,
 } from './agid';
-import {
-  isValidAGIDFormat,
-  normalizeAGIDInput,
-} from './agidSecurity';
 import {
   resolveFederatedAddress,
   type FederatedResolverMode,
@@ -425,20 +423,20 @@ function buildAgid(input: AddressResolutionInput, payload: JsonRecord) {
   const lat = numberOrUndefined(firstDefined(input.lat, payload.lat, payload.latitude));
   const lon = numberOrUndefined(firstDefined(input.lon, payload.lon, payload.lng, payload.longitude));
   const rawAgid = clean(firstDefined(input.agid, payload.agid));
-  const normalizedAgid = normalizeAGIDInput(rawAgid);
-  const decodedAgid = normalizedAgid && isValidAGIDFormat(normalizedAgid)
-    ? decodeAGID(normalizedAgid)
-    : null;
-  const generated = lat !== undefined && lon !== undefined
-    ? encodeAGID(lat, lon)
-    : undefined;
+  const normalizedAgid = normalizeAGIDCode(rawAgid);
+  const decodedAgid = normalizedAgid ? decodeAGID(normalizedAgid) : null;
+  let generated = lat !== undefined && lon !== undefined ? encodeAGID(lat, lon) : undefined;
+  if (generated && decodedAgid && normalizedAgid && generated.face === decodedAgid.face
+      && generated.qx === decodedAgid.qx && generated.qy === decodedAgid.qy) {
+    generated = { ...generated, id: normalizedAgid, prefix: decodedAgid.prefix };
+  }
 
   return {
     agid: generated,
     decodedAgid,
     hasCoordinates: lat !== undefined && lon !== undefined,
     hasAgid: Boolean(generated || decodedAgid),
-    normalizedAgid: generated?.id || (decodedAgid ? normalizedAgid : ''),
+    normalizedAgid: generated?.id || normalizedAgid || '',
   };
 }
 
@@ -688,7 +686,10 @@ export async function resolveAddressSystem(input: AddressResolutionInput): Promi
   const payload = buildMixedPayload(input);
   const { canonical, addressText } = buildCanonical(input, payload);
   const agidContext = buildAgid(input, payload);
-  const countryCode = normalizeCountryCode(firstDefined(input.countryCode, payload.countryCode, payload.country_code, canonical.country_code, agidContext.agid?.regionCode));
+  const suppliedCountry = firstDefined(input.countryCode, payload.countryCode, payload.country_code, canonical.country_code);
+  const location = agidContext.agid ? { kind: 'pin' as const, lat: agidContext.agid.lat, lon: agidContext.agid.lon }
+    : agidContext.decodedAgid ? { kind: 'cell' as const, id: agidContext.normalizedAgid } : undefined;
+  const countryCode = normalizeCountryCode(suppliedCountry || (location && confirmedGeographicCountry(assessAgidGeography(location))));
   const targetCountries = unique((input.targetCountries || []).map(normalizeCountryCode));
   const sourceIds = unique([
     'address-resolution-system',

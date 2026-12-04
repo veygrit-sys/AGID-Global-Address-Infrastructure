@@ -1,6 +1,6 @@
 # AGID Data License Index
 
-Last updated: 2026-11-26
+Last updated: 2026-12-05
 
 This file is the top-level entry point for AGID data-license handling. It
 separates software licensing from geographic, postal, map, trade, carrier,
@@ -18,6 +18,10 @@ and checked for complete, non-overlapping coverage of the local window.
 Display the source credit with this boundary in maps and published or redistributed
 data. The source archive, SHA-256 and attribution are recorded in the
 [subset](src/data/buesingenBoundary.json). [Official terms of use](https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices)
+
+## Global land country agreement grid
+
+The offline grid uses public-domain Natural Earth v5.1.2 map units, disputed areas and rivers, the FieldMaps international USGS/LSIB 2025-07-29 administrative polygons, and GSHHG 2.3.7 full-resolution land and lake masks. The GSHHG-derived masks are distributed under LGPL v3 or later, © Paul Wessel and Walter H. F. Smith. The independent IANA and OurAirports validation fixtures are public domain. Input editions, attribution, build steps and validation are in the [country inference guide](docs/country-interior-quality.md). [GSHHG notice](scripts/data/national-island-points/licenses/GSHHG-LICENSE.txt) · [LGPL text](scripts/data/national-island-points/licenses/COPYING.LESSERv3)
 
 ## Regional coasts and islands
 

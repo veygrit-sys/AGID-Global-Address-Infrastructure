@@ -8,6 +8,10 @@ on:
       - 'src/embed/**'
       - 'src/components/AgidGeographySummary*'
       - 'src/components/LocalIslandPackLookup*'
+      - 'scripts/*country-interior*'
+      - 'scripts/sample-country-airports.py'
+      - 'scripts/verify-country-inference.ts'
+      - 'scripts/data/country-interiors/**'
       - 'scripts/local-island-pack-plugin*.ts'
       - 'scripts/query-island-pack.ts'
       - 'scripts/*national-island*'
@@ -58,6 +62,9 @@ jobs:
       - run: npm ci
       - run: python scripts/verify-oceania-survey-runtime.py
       - run: npm run verify:agid16
+      - run: sudo apt-get update -qq && sudo apt-get install -y python3-gdal
+      - run: /usr/bin/python3 scripts/test-country-interiors.py
+      - run: npm run verify:agid-country
       - run: npm run verify:agid-geography
       - run: npm run verify:agid-islands
       - run: npm run typecheck

@@ -1,5 +1,5 @@
 import { matchReviewedGeography } from './reviewedGeography';
-import { assessAgidGeographyWithFrontiers, reviewedAddressNeedsConfirmation, type AgidGeographicAssessment } from './geographicAssessment';
+import { assessAgidGeographyWithFrontiers, confirmedGeographicCountry, type AgidGeographicAssessment } from './geographicAssessment';
 import { europeOceanSource } from './europeOverview';
 import { needsBorderConfirmation } from './indiaChinaLandBorders';
 import { getAddressFormat, type AddressFormat } from '../data/address_formats';
@@ -68,6 +68,7 @@ export type AgidLocalResolverInput = {
     lon?: number;
     lng?: number;
     accuracyMeters?: number;
+    method?: 'manual' | 'device';
   };
   record?: RegisteredAddressRecord | AOIDRecord | Record<string, unknown> | null;
   addressText?: string;
@@ -201,24 +202,6 @@ function recordApiAddress(record: RegisteredAddressRecord | AOIDRecord | null) {
     road: clean(record.street),
     building: clean(record.building || record.organization),
     organization: clean(record.organization),
-  };
-}
-
-function agidApiAddress(agid: AGIDResult | undefined, fallbackCountryCode?: string | null, surveyedCountry?: string) {
-  if (!agid) return {};
-  if (agid.island && (agid.island.countryCodes.length !== 1 || agid.island.relation === 'boundary')) return {};
-  const countryCode = normalizeCountryCode(agid.isSea ? '' : surveyedCountry || agid.regionCode || fallbackCountryCode || agid.prefix);
-  if (agid.isSea) {
-    return {
-      country_code: countryCode.toLowerCase(),
-      water: agid.regionName,
-      natural_feature: agid.regionName,
-    };
-  }
-  return {
-    country_code: countryCode.toLowerCase(),
-    country: surveyedCountry && surveyedCountry !== agid.regionCode
-      ? new Intl.DisplayNames(['en'],{type:'region'}).of(surveyedCountry) ?? surveyedCountry : agid.regionName,
   };
 }
 
@@ -440,60 +423,42 @@ export async function resolveAgidLocal(input: AgidLocalResolverInput): Promise<A
   const accuracyMeters = input.coordinates?.accuracyMeters;
   const pinGeography = originalPin
     ? await assessAgidGeographyWithFrontiers({ kind: 'pin', ...originalPin,
-      method: accuracyMeters === undefined ? 'manual' : 'device', accuracyMeters }) : undefined;
+      method: input.coordinates?.method ?? (accuracyMeters === undefined ? 'manual' : 'device'), accuracyMeters }) : undefined;
   const geography = pinGeography ?? cellAssessment;
   const landBorder = geography?.landBorder;
   const uncertainBorder = Boolean(landBorder && (geography?.status !== 'mapped' || geography.regionCandidates.length !== 1
     || landBorder.relation === 'boundary' || needsBorderConfirmation(landBorder)));
-  const inferredBorderCountry = uncertainBorder ? undefined : landBorder?.codes[0];
-  const frontierContact = geography?.administrativeCandidates?.length || geography?.administrativeArea || geography?.frontiers?.some(f => f.codes.length > 0 && !['reference','water-line'].includes(f.kind));
-  const frontierCountry = frontierContact && geography?.status === 'mapped' && geography.surface === 'land' &&
-    geography.regionCandidates.length === 1 ? geography.regionCandidates[0] : undefined;
-  const islandPolicy = geography?.island ?? agid?.island;
-  const uncertainIsland = islandPolicy && (islandPolicy.countryCodes.length !== 1
-    || islandPolicy.relation === 'boundary' || islandPolicy.status === 'unresolved' || islandPolicy.status === 'disputed');
-  const territory = cellAssessment?.territorialTopology;
-  // A saved ID preserves its historic prefix. Reassess the whole cell before
-  // using a geography hint for the address form, including cells beside water.
-  const shorePin = agid && !cellAssessment && matchReviewedGeography(agid.lat, agid.lon);
-  const uncertainShoreline = shorePin
-    ? shorePin.ownershipReview || shorePin.surface !== 'land' || shorePin.relation !== 'inside' || shorePin.codes.length !== 1
-    : reviewedAddressNeedsConfirmation(cellAssessment);
-  const uncertainCountry = uncertainBorder || (frontierContact && (geography?.surface !== 'land' || geography.regionCandidates.length !== 1)) || uncertainShoreline || uncertainIsland || agid?.waterMatch?.source === europeOceanSource.source
-    || agid?.mapUnitMatch?.relation === 'boundary'
-    || agid?.administrativeMatch?.relation === 'boundary'
-    || (cellAssessment && (cellAssessment.regionCandidates.length > 1
-      || (territory?.administration && territory.status !== 'inside')));
+  const shorePin = originalPin && matchReviewedGeography(originalPin.lat, originalPin.lon);
+  const regionCode = confirmedGeographicCountry(geography);
+  const inferredCountry = shorePin?.ownershipReview || agid?.mapUnitMatch?.relation === 'boundary'
+    || agid?.administrativeMatch?.relation === 'boundary' || agid?.waterMatch?.source === europeOceanSource.source
+    ? undefined : regionCode;
+  const chosenCountry = normalizeCountryCode(input.countryCode || normalizedRecord?.country);
+  const countryCode = chosenCountry || (agid
+    ? inferredCountry || ''
+    : normalizeCountryCode(apiAddress.country_code));
   if (agid) {
     if (uncertainBorder) {
       agid = { ...agid, regionCode: 'BORDER_UNRESOLVED', regionName: 'Border area requiring confirmation' };
     }
-    if (!uncertainCountry) {
-      const derived = landBorder
-        ? { country_code: normalizeCountryCode(input.countryCode || inferredBorderCountry).toLowerCase() }
-        : agidApiAddress(agid, input.countryCode, input.countryCode ? undefined : frontierCountry);
-      apiAddress = { ...derived, ...apiAddress };
-    }
-    if (!landBorder) addressText = addressText || agid.regionName;
+    // The wire prefix and a reverse geocoder may name a different jurisdiction.
+    // Keep the recipient's choice, or use only evidence for this pin/cell footprint.
+    const priorCountry = normalizeCountryCode(apiAddress.country_code);
+    const previousName = clean(apiAddress.country);
+    const countryName = countryCode && priorCountry === countryCode && previousName
+      ? previousName : /^[A-Z]{2}$/.test(countryCode)
+        ? new Intl.DisplayNames(['en'], { type: 'region' }).of(countryCode) : '';
+    const countryFields = { country_code: countryCode.toLowerCase(), country: countryName ?? '',
+      countryCode: '', countrycode: '', cc: '' };
+    const waterName = agid.isSea && geography?.surface === 'water' ? agid.regionName : '';
+    apiAddress = { ...(waterName && { water: waterName, natural_feature: waterName }),
+      ...apiAddress, ...countryFields };
+    if (details) details = { ...details, ...countryFields };
+    if (!landBorder && !addressText) addressText = countryName || waterName;
     audit.push({ step: 'decode-agid', status: 'ok', message: `Resolved AGID ${agid.id} locally.` });
   }
-
-  if (uncertainBorder) {
-    // A reverse-geocoder can choose a side even when the device or AGID cell
-    // straddles the line. Only an explicit or saved postal choice survives.
-    const postalChoice = {
-      country_code: normalizeCountryCode(input.countryCode || normalizedRecord?.country).toLowerCase(),
-      country: '', countryCode: '', countrycode: '', cc: '',
-    };
-    apiAddress = { ...apiAddress, ...postalChoice };
-    if (details) details = { ...details, ...postalChoice };
-  }
-  const countryCode = normalizeCountryCode(
-    input.countryCode || apiAddress.country_code || normalizedRecord?.country
-      || (uncertainCountry ? undefined : inferredBorderCountry || frontierCountry || agid?.regionCode || agid?.prefix),
-  );
-  const needsBorderChoice = uncertainBorder && !countryCode;
-  if (needsBorderChoice) warnings.push('border-country-needs-confirmation');
+  const needsCountryChoice = Boolean(agid && !countryCode);
+  if (needsCountryChoice) warnings.push(uncertainBorder ? 'border-country-needs-confirmation' : 'country-needs-confirmation');
   let addressFormat: AddressFormat | null = input.addressFormat ?? null;
   try {
     addressFormat = await resolveAddressFormat(countryCode, input);
@@ -546,7 +511,7 @@ export async function resolveAgidLocal(input: AgidLocalResolverInput): Promise<A
     message: `${AGID_ADDRESS_INTELLIGENCE_ENGINE_VERSION} returned ${intelligence.decision}.`,
   });
 
-  const status = needsBorderChoice ? 'partial' : statusFromIntelligence(intelligence);
+  const status = needsCountryChoice ? 'partial' : statusFromIntelligence(intelligence);
   const result: AgidLocalResolverResult = {
     resolverVersion: AGID_LOCAL_RESOLVER_VERSION,
     mode: 'local-only',
@@ -554,7 +519,7 @@ export async function resolveAgidLocal(input: AgidLocalResolverInput): Promise<A
     inputKind,
     ...(agid ? { agid, agidId: agid.id } : agidId ? { agidId } : {}),
     ...(coordinates ? { coordinates } : {}),
-    ...(landBorder && { geography }),
+    ...(geography && { geography }),
     ...(registeredAddress ? { registeredAddress } : {}),
     ...(aoidRecord ? {
       aoid: {

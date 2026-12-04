@@ -46,7 +46,7 @@ import { executeVerifiedAddressTranslationSync } from '../lib/verifiedAddressTra
 import type { AddressDetails } from '../types/address';
 import type { RouteStop } from '../types/navigation';
 import { selectedGeographyInput } from '../lib/agidSelection';
-import { assessAgidGeography, reviewedAddressNeedsConfirmation } from '../lib/geographicAssessment';
+import { assessAgidGeography, confirmedGeographicCountry } from '../lib/geographicAssessment';
 import { AgidGeographySummary } from './AgidGeographySummary';
 import { isNamedJapaneseRemoteIsland } from '../lib/islandDisplay';
 import { AddressFeedbackPanel } from './AddressFeedbackPanel';
@@ -75,7 +75,6 @@ interface GridDetailPanelProps {
   mapPitch: number;
   getDeviceZoom: () => number;
   encodeAGID: (lat: number, lng: number) => AGIDResult;
-  reverseGeocode: (lat: number, lng: number, prefix: string, isSea: boolean, force?: boolean) => void;
   fetchAddressForLang: (lat: number, lon: number, langCode: string, isNative: boolean, countryCode: string, force?: boolean) => void;
   saveAgid: (agid: AGIDResult) => void;
   setShowLocationAnalysis: (s: boolean) => void;
@@ -152,13 +151,11 @@ export const GridDetailPanel: React.FC<GridDetailPanelProps> = ({
   const geographyInput = React.useMemo(() => clickedAgid ? selectedGeographyInput(clickedAgid) : undefined, [clickedAgid]);
   const geography = React.useMemo(() => geographyInput ? assessAgidGeography(geographyInput) : null, [geographyInput]);
   const island = geography?.island;
-  const holdReviewedAddress = reviewedAddressNeedsConfirmation(geography);
-  const regionCodeFromAgid = (!clickedAgid?.isSea && clickedAgid?.regionCode ? clickedAgid.regionCode : "").toLowerCase();
-  const countryCodeFromPrefix = (clickedAgid?.prefix || "").toLowerCase();
-  const countryCodeFromId = (clickedAgid?.id?.slice(0, 2) || "").toLowerCase();
+  const mappedCountry = confirmedGeographicCountry(geography);
+  const holdReviewedAddress = Boolean(geography && !mappedCountry);
   const countryCodeFromDetails = (clickedAddressDetails?.country_code || "").toLowerCase();
   const useJapaneseAddressRegion = island?.status === 'japan-position' || (island?.status === 'mapped' && isNamedJapaneseRemoteIsland(island));
-  const countryCode = holdReviewedAddress ? '' : useJapaneseAddressRegion ? 'jp' : regionCodeFromAgid || countryCodeFromDetails || countryCodeFromPrefix || countryCodeFromId || "";
+  const countryCode = (mappedCountry ?? (clickedAgid ? '' : countryCodeFromDetails)).toLowerCase();
   const territoryClaimOptions = React.useMemo(() => island || holdReviewedAddress ? [] : getTerritoryClaimOptions({
     regionCode: clickedAgid?.regionCode,
     countryCode,
@@ -475,6 +472,7 @@ export const GridDetailPanel: React.FC<GridDetailPanelProps> = ({
     }
   })();
   const holdMapAddress = holdReviewedAddress || island?.status === 'disputed' || island?.status === 'unresolved'
+    || Boolean(mappedCountry && countryCodeFromDetails && countryCodeFromDetails !== countryCode)
     || (useJapaneseAddressRegion && countryCodeFromDetails !== 'jp');
   const automaticAddressText = holdMapAddress
     ? (appLanguage.startsWith('ja') ? '配送先住所は受取人の指定を確認してください。' : 'Confirm the postal address with the recipient.')

@@ -124,9 +124,11 @@ test('source edge midpoints remain shared after clipping at a neighbouring highe
   }
 });
 
-test('survey limits add only the covered side to an otherwise unassessed footprint', () => {
+test('regional survey limits preserve independently mapped Pakistan and keep partial footprints under review', () => {
   assert.equal(pin(31.8, 73.998).landBorder, undefined);
-  assert.deepEqual(pin(31.8, 73.998).regionCandidates, []);
+  const outside = pin(31.8, 73.998);
+  assert.deepEqual(outside.regionCandidates, ['PK']);
+  assert.ok(outside.sources.some(source => source.source === 'global-land-country-agreement'));
   for (const result of [pin(31.8, 74), pin(31.8, 73.998, 500), pin(31.8, 74.002, 500)]) {
     assert.equal(result.landBorder?.partialCoverage, true);
     assert.equal(result.landBorder.relation, 'inside');

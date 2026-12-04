@@ -15,6 +15,8 @@ function manualVendorChunk(id: string) {
   if (reviewedRegion) return `geography-${reviewedRegion[1]}-reviewed`;
   if (normalizedId.endsWith('/src/data/usCanadaDividedLakeIslands.json')) return 'geography-us-canada-divided-lake-islands';
   if (normalizedId.endsWith('/src/data/pearlRiverDelta.json')) return 'geography-pearl-delta';
+  const countryInterior = normalizedId.match(/\/src\/data\/country-interiors\/rows-(\d+)\.json$/);
+  if (countryInterior) return 'geography-country-interior-' + countryInterior[1];
   const frontier = normalizedId.match(/\/src\/data\/europe-frontier(?:s|-sides)\/((?:lines|sides)-\d+)\.json$/);
   if (frontier) return 'geography-frontier-' + frontier[1];
   const islandPart = normalizedId.match(/\/src\/data\/(global-islands|minorIslands|territorial-exclaves|african-frontiers|african-islands|us-canada-shorelines|europe-shorelines|europe-overview|europe-border-surveys)\/([a-zA-Z0-9-]+)\.json$/);

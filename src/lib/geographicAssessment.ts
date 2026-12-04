@@ -1,3 +1,4 @@
+import { certifiedLandCountry, countryInteriorSource, reachedLandCountries } from './countryInteriors';
 import { africanMainlandSource, africanWindowsInBounds, insideAfricanCoverage, type BorderNotice } from './africanMainland';
 import { isReviewedGeographySource, matchReviewedGeography, queryReviewedPolygons, reviewedWindows } from './reviewedGeography';
 import { europeanFrontierSides } from './europeFrontierSides';
@@ -56,6 +57,18 @@ export interface AgidGeographicAssessment {
   adjacentRegions?: string[];
   mapDisagreement?: boolean;
   deliveryRegion: null;
+}
+
+export function confirmedGeographicCountry(assessment?: AgidGeographicAssessment | null): string | undefined {
+  if (!assessment || assessment.status !== 'mapped' || assessment.regionCandidates.length !== 1) return;
+  const { landBorder, island, territorialTopology, surface } = assessment;
+  if (landBorder && (landBorder.relation === 'boundary' || needsBorderConfirmation(landBorder))) return;
+  if (surface !== 'land' && !(surface === 'unknown' && landBorder)) return;
+  if (assessment.mapDisagreement || assessment.administrativeSourceDisagreement || assessment.borderNotices?.length) return;
+  if (island && (island.status === 'disputed' || island.status === 'unresolved' || island.relation === 'boundary')) return;
+  if (territorialTopology?.administration && territorialTopology.status !== 'inside') return;
+  const [code] = assessment.regionCandidates;
+  return /^[A-Z]{2}$/.test(code) ? code : undefined;
 }
 
 export function reviewedAddressNeedsConfirmation(assessment?: AgidGeographicAssessment | null): boolean {
@@ -331,6 +344,15 @@ function assessBaseGeography(location: GeographicFootprint, boundaryAllowanceMet
   addSource(point.coastalUncertainty);
   addSource(land); addSource(water); addSource(admin); addSource(island);
   const radius = radiusMeters === null ? null : Math.min(Math.PI * EARTH_RADIUS, radiusMeters + boundaryAllowanceMeters);
+  const unprovenExtent = land?.source === countryInteriorSource.source && (radius === null
+    || (radius > 0 && certifiedLandCountry(diskBounds(center, radius)) !== land.codes[0]));
+  const reached = radius && kind !== 'cell' && !admin && !island && !border && !water && !point.coastalUncertainty
+    && (!land || unprovenExtent) && !matchRegionalCoast(lat, lon)
+    ? reachedLandCountries(center, radius, diskBounds(center, radius)) : [];
+  if (reached.length) {
+    addSource(countryInteriorSource);
+    for (const code of reached) candidates.add(code);
+  }
   const fullInlandWater = inlandWater && radius !== null && (radius === 0 || isGlobalInlandWater(lat, lon, radius));
   const unresolvedSurface = point.coastalUncertainty || (point.landBorder && !land && !water);
   let topology = unresolvedSurface || (water && !land) ? undefined : pointTerritorialTopology(lat, lon, island);
@@ -348,6 +370,10 @@ function assessBaseGeography(location: GeographicFootprint, boundaryAllowanceMet
     }
   }
   const finish = (surface: AgidGeographicAssessment['surface'], review: boolean): AgidGeographicAssessment => {
+    if (unprovenExtent || reached.length) {
+      review = true;
+      if (surface === 'land') surface = 'unknown';
+    }
     if (fullLandform) {
       addSource(fullLandform);
       if (surface === 'unknown') surface = 'land';
