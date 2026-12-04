@@ -25,8 +25,18 @@ const timezonePlaces = fixture('zone-2026c.tab', '7cc78ea166261b3dedf951cdd72105
     assert.ok(match, position);
     return { expected, name, lat: degrees(match[1], 2), lon: degrees(match[2], 3) };
   });
-const airports = fixture('airports.tsv', '03eb98a60be99658dfaa9c49beed9abaac0caff26192997860665ecd344eeba3')
+const allAirports = fixture('airports.tsv', '5e57d6478026fd36e1f37edeb1d8371a26aecdbf368e685d064a2bd0bd78a212')
   .map(([expected, name, lat, lon]) => ({ expected, name, lat: Number(lat), lon: Number(lon) }));
+
+// Rank identifiers before consulting the geographic result. This provides a
+// country-balanced subset even though larger countries have many more airports.
+const selected = new Map<string, { place: Place; rank: string }>();
+for (const place of allAirports) {
+  const rank = createHash('sha256').update(place.name).digest('hex');
+  const previous = selected.get(place.expected);
+  if (!previous || rank < previous.rank) selected.set(place.expected, { place, rank });
+}
+const airports = Array.from(selected.values(), item => item.place);
 
 async function audit(dataset: string, places: Place[]) {
   const summary = {
@@ -54,7 +64,7 @@ async function audit(dataset: string, places: Place[]) {
   }
   console.log(JSON.stringify({ dataset, places: places.length, countriesAndTerritories: new Set(places.map(p => p.expected)).size,
     ...summary, differences }, null, 2));
-  return summary;
+  return { summary, differences };
 }
 
 async function run() {
@@ -62,11 +72,19 @@ async function run() {
     ['IANA tzdb 2026c', timezonePlaces, { pin: 285, cell: 283, addressFormat: 289 }],
     ['OurAirports scheduled airport holdout', airports, { pin: 188, cell: 188, addressFormat: 191 }],
   ] as const) {
-    const summary = await audit(dataset, places);
+    const { summary } = await audit(dataset, places);
     for (const key of ['pin', 'cell', 'addressFormat'] as const) {
       assert.equal(summary[key].different, 0, dataset + ' ' + key + ' country mismatch');
       assert.ok(summary[key].correct >= minimum[key], dataset + ' ' + key + ' coverage regression');
     }
   }
+  const { summary, differences } = await audit('OurAirports all eligible scheduled airports', allAirports);
+  // Keep the directory's original values in the report. These two airports
+  // have a distinct ISO territory code and a sovereign code in OurAirports.
+  const methods = ['pin', 'cell', 'addressFormat'] as const;
+  assert.deepEqual(differences.sort(), methods.flatMap(key => [key + '/EFMA/FI/AX', key + '/ENSB/NO/SJ']).sort());
+  const minimum = { pin: 2819, cell: 2790, addressFormat: 2876 };
+  for (const key of methods) assert.ok(summary[key].correct >= minimum[key], 'All airports ' + key + ' coverage regression');
+
 }
 run().catch(error => { console.error(error); process.exitCode = 1; });
