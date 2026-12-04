@@ -1,6 +1,7 @@
+import { africanMainlandSource } from './africanMainland';
+import { matchReviewedGeography } from './reviewedGeography';
 import { frontierAreaAt } from './europeFrontierAreas';
 import { europeLandSource, europeOceanSource, isEuropeanOpenWater, matchEuropeLandUnits } from './europeOverview';
-import { matchReviewedShoreline } from './reviewedShorelines';
 import { matchDisputedIsland } from './disputedIslands';
 import { applyIslandPolicyToEvidence, matchBundledIsland, copyIslandAssessment, type AgidIslandAssessment } from './islandPolicy';
 import { isJapaneseIslandReviewArea } from './japaneseIslandView';
@@ -27,6 +28,27 @@ export { COUNTRY_REGIONS, LAND_REGIONS, SEA_REGIONS };
 
 const BASE32_ALPHABET = AGID_HASH_ALPHABET;
 const SEA_PREFIX_BY_ID = new Map(Object.entries(namedSeaPrefixes));
+const reviewedWaterNames = {
+  INLAND_WATER: 'Inland water',
+  ARCT: 'Arctic Ocean',
+  HUDB: 'Hudson Bay',
+  LABR: 'Labrador Sea',
+  STLA: 'Gulf of St. Lawrence',
+  NEPC: 'North Pacific',
+  NPAC: 'North Pacific',
+  BERI: 'Bering Sea',
+  ALSK: 'Gulf of Alaska',
+  GMXC: 'Gulf of Mexico',
+  PHLS: 'Philippine Sea',
+  CALI: 'Gulf of California',
+  SPAC: 'South Pacific',
+  SEPC: 'South Pacific',
+  NATL: 'North Atlantic',
+  SATL: 'South Atlantic',
+  NIND: 'North Indian Ocean',
+  SIND: 'South Indian Ocean',
+  CARB: 'Caribbean Sea',
+} as const;
 const OCEAN_IDS = ['NPAC', 'NEPC', 'SPAC', 'SEPC', 'NATL', 'SATL', 'NIND', 'SIND', 'SOUT', 'ARCT'] as const;
 const PREFIX_LETTERS = 'ABCDEFGHJKMNPQRSTVWXYZ';
 
@@ -1039,26 +1061,33 @@ export function getRegionInfo(lat: number, lon: number): RegionInfo {
   const normLon = issuanceLongitude(lat, lon);
 
   if (LAST_RESULT && lat === LAST_LAT && normLon === LAST_LON) return copyRegionInfo(LAST_RESULT);
-  const shoreline = matchReviewedShoreline(lat, normLon);
+  const shoreline = matchReviewedGeography(lat, normLon);
   if (shoreline) {
     // Use the policy record first if a reviewed window includes a disputed feature.
-    const island = matchDisputedIsland(lat, normLon)
+    const island = !shoreline.policySurvey && matchDisputedIsland(lat, normLon)
       ? applyIslandPolicyToEvidence(lat, normLon) : shoreline.island;
     const { source, version, attribution, relation } = shoreline;
     const evidence = { source, version, attribution };
     if (island?.status === 'disputed' || island?.claimantCodes?.length) {
-      return rememberRegion(lat, normLon, islandRegion(baseRegion(lat, normLon), island));
+      const region = baseRegion(lat, normLon);
+      const hint = shoreline.territoryPrefix
+        ? { ...region, prefix: shoreline.territoryPrefix, isSea: false } : region;
+      return rememberRegion(lat, normLon, islandRegion(hint, island));
     }
     if (shoreline.surface === 'water') {
-      const water = shoreline.waterKind === 'inland'
-        ? { prefix: 'INLAND_WATER', name: 'Inland water', isSea: true, gridSize: 4.4 }
-        : lookupRegionalHint(lat, normLon, true);
+      const code = shoreline.waterKind === 'inland' ? 'INLAND_WATER' : shoreline.oceanRegion;
+      const localSea = shoreline.waterKind === 'ocean' && shoreline.source.startsWith('africa-island+')
+        ? lookupRegionalHint(lat, normLon, true) : undefined;
+      const water = localSea && SEA_PREFIX_BY_ID.has(localSea.prefix) ? localSea : code
+        ? { prefix: code, name: reviewedWaterNames[code], isSea: true, gridSize: 4.4 }
+        : localSea ?? lookupRegionalHint(lat, normLon, true);
       return rememberRegion(lat, normLon, { ...water, waterMatch: shoreline.physicalSource ?? evidence });
     }
-    const confirmed = shoreline.surface === 'land' && relation === 'inside' && shoreline.codes.length === 1;
-    const prefix = confirmed ? shoreline.codes[0] : 'SHORELINE_UNRESOLVED';
-    const name = confirmed ? mapUnitNames.get(prefix) ?? prefix
-      : shoreline.surface === 'land' ? 'Unconfirmed boundary region' : 'Unconfirmed shoreline region';
+    const confirmed = !shoreline.ownershipReview && shoreline.surface === 'land' && relation === 'inside' && shoreline.codes.length === 1;
+    const prefix = shoreline.territoryPrefix ?? (confirmed ? shoreline.codes[0]
+      : shoreline.source === africanMainlandSource ? 'BORDER_UNRESOLVED' : 'SHORELINE_UNRESOLVED');
+    const name = confirmed || shoreline.territoryPrefix ? mapUnitNames.get(prefix) ?? prefix
+      : shoreline.source === africanMainlandSource ? 'Unconfirmed land border' : shoreline.surface === 'land' ? 'Unconfirmed boundary region' : 'Unconfirmed shoreline region';
     return rememberRegion(lat, normLon, {
       prefix, name, isSea: false, gridSize: 4.4, ...(island && { island }),
       ...(shoreline.surface === 'land' && { mapUnitMatch: { ...evidence, relation, codes: [...shoreline.codes] } }),

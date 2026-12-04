@@ -1,3 +1,5 @@
+import { africanMainlandSource, africanWindowsInBounds, insideAfricanCoverage, type BorderNotice } from './africanMainland';
+import { isReviewedGeographySource, matchReviewedGeography, queryReviewedPolygons, reviewedWindows } from './reviewedGeography';
 import { europeanFrontierSides } from './europeFrontierSides';
 import { frontierAreaAt } from './europeFrontierAreas';
 import frontierSources from '../data/europe-frontiers/sources.json';
@@ -5,7 +7,7 @@ import { europeanFrontiersTouching, type FrontierFeature } from './europeFrontie
 import {
   europeLandSource, europeLandWindows, europeOceanSource, inEuropeLandWindow, isEuropeanOpenWater, matchEuropeLandUnits, queryEuropeLandUnits,
 } from './europeOverview';
-import { matchReviewedShoreline, queryReviewedShorelinePolygons, reviewedShorelineWindows } from './reviewedShorelines';
+import { isReviewedShorelineSource } from './reviewedShorelines';
 import { chelemReviewSource, chelemSurveySource, isReviewedNaturalEarthIsland, queryIslandBorderReviewPolygons } from './islandBorderDisagreement';
 import { pointTerritorialTopology, type TerritorialTopology } from './territorialTopology';
 import { matchTerritorialAdministration, queryTerritorialExclavePolygons, type TerritorialExclaveMatch } from './territorialExclaves';
@@ -48,7 +50,16 @@ export interface AgidGeographicAssessment {
   frontierSearch?: 'unknown-accuracy' | 'large-footprint';
   island?: AgidIslandAssessment;
   territorialTopology?: TerritorialTopology;
+  borderNotices?: BorderNotice[];
+  /** Administrative neighbours where physical land or water could not be resolved. */
+  adjacentRegions?: string[];
+  mapDisagreement?: boolean;
   deliveryRegion: null;
+}
+
+export function reviewedAddressNeedsConfirmation(assessment?: AgidGeographicAssessment | null): boolean {
+  return Boolean(assessment?.sources.some(s => isReviewedGeographySource(s.source))
+    && (assessment.surface !== 'land' || assessment.status !== 'mapped' || assessment.regionCandidates.length !== 1));
 }
 
 const mapSource = { source: mapUnits.manifest.source_id, version: mapUnits.manifest.source_version };
@@ -160,47 +171,63 @@ function contactEdges(rings: number[][][], disk: number[], center: PostalContext
 
 type GeographicFootprint = ReturnType<typeof footprint>;
 
-function assessReviewedShorelineFootprint(location: GeographicFootprint, radius: number | null,
+function assessReviewedFootprint(location: GeographicFootprint, radius: number | null,
   boundaryAllowanceMeters: number): AgidGeographicAssessment | undefined {
   const { center, kind, radiusMeters } = location;
   const [lon, lat] = center;
-  const point = matchReviewedShoreline(lat, lon);
+  const point = matchReviewedGeography(lat, lon);
   if (!point && (radius === null || radius === 0 || radius > 500_000)) return;
   const disk = diskBounds(center, radius ?? 0);
-  const windows = reviewedShorelineWindows.filter(w => boxRelation(w.bbox, disk) !== 'outside'
+  const africanWindows = radius !== null && radius <= 500_000 ? africanWindowsInBounds(disk) : [];
+  const windows = [...reviewedWindows, ...africanWindows].filter(w => boxRelation(w.bbox, disk) !== 'outside'
     && haversineDistanceMeters(center, nearestInWindow(w.bbox, center)) <= (radius ?? 0) + 1e-6);
   if (!point && !windows.length) return;
-  const covered = windows.some(w => boxRelation(w.bbox, disk) === 'inside');
-  const candidates = new Set(point?.codes);
+  const localWindows = windows.filter(w => w.source !== africanMainlandSource);
+  const priority = Math.max(0, ...localWindows.map(w => w.priority));
+  const localCoverage = localWindows.some(w => w.priority === priority && boxRelation(w.bbox, disk) === 'inside');
+  const covered = localCoverage || (!localWindows.length && insideAfricanCoverage(disk));
+  // Preserve the centre island when only the rim of its footprint reaches continental evidence.
+  const baseIsland = !point && africanWindows.length ? getRegionInfo(lat, lon).island : undefined;
+  const candidates = new Set(point?.codes ?? baseIsland?.countryCodes);
   const sources = new Map<string, Source>();
   function addSource(s: Source | undefined) {
     if (s) sources.set(s.source, { source: s.source, version: s.version, attribution: s.attribution });
   }
   addSource(point);
   addSource(point?.physicalSource);
-  const policyIsland = point && getRegionInfo(lat, lon).island;
+  const policyIsland = point ? getRegionInfo(lat, lon).island : baseIsland;
   const disputed = policyIsland?.status === 'disputed' || Boolean(policyIsland?.claimantCodes?.length);
   if (disputed) { candidates.clear(); addSource(policyIsland); }
   let touchesShore = point?.surface === 'boundary';
   let touchesAdmin = point?.relation === 'boundary';
   let touchesDispute = Boolean(disputed);
+  const notices = new Map(point?.borderNotices?.map(n => [n.id, n]));
+  const adjacent = new Set(point?.adjacentRegions);
+  let mapDisagreement = point?.mapDisagreement === true;
   if (radius !== null && radius > 0 && radius <= 500_000) {
     // Keep the observed point on the intersecting edge. The midpoint of a long
     // edge may be outside both the accuracy disk and the reviewed window.
     // A bounding box only rules out an owner. Add a candidate exclusively
     // after contacting its mapped land within the disk.
-    const shapes = [...queryReviewedShorelinePolygons(disk)];
+    const shapes = [...queryReviewedPolygons(disk)];
     const possible = new Set(shapes.flatMap(s => s.codes));
     const foundAll = () => [...possible].every(code => candidates.has(code));
     for (const shape of shapes) {
-      if (foundAll() && (shape.kind === 'physical' ? touchesShore : touchesAdmin)) continue;
-      contactEdges(shape.rings, disk, center, radius, boundaryAllowanceMeters === 0 ? location.corners : undefined, (_a, _b, [x, y]) => {
-        const at = matchReviewedShoreline(y, issuanceLongitude(y, x));
-        if (!at || at.surface === 'water') return;
-        // An older shoreline or political line can run through the interior of
-        // a newer survey. Only the effective boundary at the contact contributes.
-        if (shape.kind === 'physical' && at.surface === 'land') return;
-        if (shape.kind === 'admin' && at.surface === 'land' && at.relation === 'inside') return;
+      if (shape.kind !== 'policy' && foundAll() && (shape.kind === 'physical' ? touchesShore : touchesAdmin)) continue;
+      // Detailed European boundaries use the cell quadrilateral. Other regional surveys
+      // retain their conservative circumscribed disk for near-shore cells.
+      const corners = boundaryAllowanceMeters === 0 && isReviewedShorelineSource(shape.source) ? location.corners : undefined;
+      contactEdges(shape.rings, disk, center, radius, corners, (_a, _b, [x, y]) => {
+        const at = matchReviewedGeography(y, issuanceLongitude(y, x));
+        // Use the survey active at this contact. A coarser shoreline can cross a smaller island.
+        const windowId = 'surveyWindowId' in shape ? shape.surveyWindowId : undefined;
+        if (!at || at.surface === 'water' || at.surveyWindowId !== windowId) return;
+        if ((shape.source === africanMainlandSource || shape.source.startsWith('africa-')) && at.source !== shape.source) return;
+        if (isReviewedShorelineSource(shape.source) && at.surface === 'land'
+          && (shape.kind === 'physical' || (shape.kind === 'admin' && at.relation === 'inside'))) return;
+        for (const n of at.borderNotices ?? []) notices.set(n.id, n);
+        at.adjacentRegions?.forEach(code => adjacent.add(code));
+        mapDisagreement ||= at.mapDisagreement === true;
         addSource(at);
         addSource(at.physicalSource);
         if (shape.kind === 'physical') touchesShore = true;
@@ -212,7 +239,9 @@ function assessReviewedShorelineFootprint(location: GeographicFootprint, radius:
       });
     }
     for (const shape of queryDisputedIslandPolygons(disk)) {
-      contactEdges(shape.rings, disk, center, radius, boundaryAllowanceMeters === 0 ? location.corners : undefined, () => {
+      contactEdges(shape.rings, disk, center, radius, boundaryAllowanceMeters === 0 ? location.corners : undefined, (_a, _b, [x,y]) => {
+        const surveyed = matchReviewedGeography(y, issuanceLongitude(y,x));
+        if (surveyed?.policySurvey && surveyed.island?.status !== 'disputed') return;
         addSource(shape);
         touchesDispute = true;
       });
@@ -221,24 +250,32 @@ function assessReviewedShorelineFootprint(location: GeographicFootprint, radius:
   if (!covered && radius !== null && radius > 0) {
     for (const w of windows) {
       const [x, y] = nearestInWindow(w.bbox, center);
-      const near = matchReviewedShoreline(y, issuanceLongitude(y, x));
+      const near = matchReviewedGeography(y, issuanceLongitude(y, x));
       addSource(near);
       near?.codes.forEach(code => candidates.add(code));
+      near?.adjacentRegions?.forEach(code => adjacent.add(code));
+      for (const n of near?.borderNotices ?? []) notices.set(n.id, n);
     }
   }
   if (!point && !sources.size) return;
   let surface: AgidGeographicAssessment['surface'] = point?.surface ?? 'unknown';
   if (radius === null || !covered || radius > 500_000) surface = 'unknown';
   else if (touchesShore && radius > 0) surface = 'unknown';
-  const review = surface === 'unknown' || surface === 'boundary' || touchesAdmin || touchesDispute
+  if (point?.source === africanMainlandSource && radius !== null && radius > 0 && (
+    (surface === 'land' && !matchGlobalLandform(lat, lon, radius)) ||
+    (surface === 'water' && !isGlobalInlandWater(lat, lon, radius)))) surface = 'unknown';
+  const review = point?.ownershipReview || mapDisagreement || notices.size > 0 || surface === 'unknown' || surface === 'boundary' || touchesAdmin || touchesDispute
     || (surface === 'land' && candidates.size !== 1);
-  const topology = point && pointTerritorialTopology(lat, lon, policyIsland);
+  const topology = (point || baseIsland) && pointTerritorialTopology(lat, lon, policyIsland);
   const island = policyIsland?.status === 'mapped' && review
     && !(policyIsland.administrationKind === 'condominium' && surface === 'land')
     ? { ...policyIsland, status: 'unresolved' as const, countryCodes: [], sovereignCodes: [] } : policyIsland;
   return {
     status: review ? 'needs-confirmation' : 'mapped', surface, regionCandidates: [...candidates].sort(),
     sources: [...sources.values()], footprint: { kind, radiusMeters }, boundaryAllowanceMeters,
+    ...(notices.size && { borderNotices: [...notices.values()].sort((a,b) => a.id.localeCompare(b.id)) }),
+    ...(adjacent.size && surface === 'unknown' && { adjacentRegions: [...adjacent].sort() }),
+    ...(mapDisagreement && { mapDisagreement }),
     ...(point?.administrativeSourceDisagreement && { administrativeSourceDisagreement: true }),
     ...(island && { island }), ...(topology && { territorialTopology: review && radius !== 0
       ? { ...topology, status: 'uncertain' } : topology }), deliveryRegion: null,
@@ -252,12 +289,13 @@ export function assessAgidGeography(
   if (!Number.isFinite(boundaryAllowanceMeters) || boundaryAllowanceMeters < 0) throw new RangeError('Invalid boundary allowance');
   const location = footprint(input);
   const radius = location.radiusMeters === null ? null : Math.min(Math.PI * EARTH_RADIUS, location.radiusMeters + boundaryAllowanceMeters);
-  const reviewed = assessReviewedShorelineFootprint(location, radius, boundaryAllowanceMeters);
+  const reviewed = assessReviewedFootprint(location, radius, boundaryAllowanceMeters);
   if (!reviewed) return assessBaseGeography(location, boundaryAllowanceMeters);
   // A disk that extends outside the review can also reach independently mapped
   // territory on the other side. Only retain those extra candidates as possibilities.
   if (radius !== null && radius > 0 && reviewed.surface === 'unknown'
-      && !reviewedShorelineWindows.some(w => boxRelation(w.bbox, diskBounds(location.center, radius)) === 'inside')) {
+      && !insideAfricanCoverage(diskBounds(location.center, radius))
+      && !reviewedWindows.some(w => boxRelation(w.bbox, diskBounds(location.center, radius)) === 'inside')) {
     const outside = assessBaseGeography(location, boundaryAllowanceMeters);
     reviewed.regionCandidates = [...new Set([...reviewed.regionCandidates, ...outside.regionCandidates])].sort();
     for (const source of outside.sources) {

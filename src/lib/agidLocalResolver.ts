@@ -1,6 +1,6 @@
+import { matchReviewedGeography } from './reviewedGeography';
+import { assessAgidGeographyWithFrontiers, reviewedAddressNeedsConfirmation } from './geographicAssessment';
 import { europeOceanSource } from './europeOverview';
-import { matchReviewedShoreline, isReviewedShorelineSource } from './reviewedShorelines';
-import { assessAgidGeographyWithFrontiers } from './geographicAssessment';
 import { getAddressFormat, type AddressFormat } from '../data/address_formats';
 import { encodeAGID, normalizeAGIDCode, type AGIDResult } from './agid';
 import { decodeAgidToResult, looksLikeAGID16 } from './agidSelection';
@@ -442,11 +442,10 @@ export async function resolveAgidLocal(input: AgidLocalResolverInput): Promise<A
   const territory = cellAssessment?.territorialTopology;
   // A saved ID preserves its historic prefix. Reassess the whole cell before
   // using a geographic hint for the address form, including cells beside water.
-  const shorePin = agid && !cellAssessment && matchReviewedShoreline(agid.lat, agid.lon);
+  const shorePin = agid && !cellAssessment && matchReviewedGeography(agid.lat, agid.lon);
   const uncertainShoreline = shorePin
-    ? shorePin.surface !== 'land' || shorePin.relation !== 'inside' || shorePin.codes.length !== 1
-    : cellAssessment?.sources.some(s => isReviewedShorelineSource(s.source))
-      && (cellAssessment.surface !== 'land' || cellAssessment.status !== 'mapped' || cellAssessment.regionCandidates.length !== 1);
+    ? shorePin.ownershipReview || shorePin.surface !== 'land' || shorePin.relation !== 'inside' || shorePin.codes.length !== 1
+    : reviewedAddressNeedsConfirmation(cellAssessment);
   const uncertainCountry = (frontierContact && (geographic?.surface !== 'land' || geographic.regionCandidates.length !== 1)) || uncertainShoreline || uncertainIsland || agid?.waterMatch?.source === europeOceanSource.source
     || agid?.mapUnitMatch?.relation === 'boundary'
     || agid?.administrativeMatch?.relation === 'boundary'
