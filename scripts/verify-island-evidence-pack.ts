@@ -27,9 +27,52 @@ const controls = [
   [17.55545726, -88.07182279, 'BZ'], // St George’s Caye
   [13.222, -87.672, null],       // Open water between the islands in the Gulf of Fonseca
   [16.932, -89.897, null],       // Lake Petén Itzá near Flores
+  [17.8823114, -66.5328699, 'PR'], // Morrillito satellite of Caja de Muertos
+  [18.378, -64.741, null],          // The Narrows remains open water
+  [19.6641069, -80.0628931, 'KY'], // Owen Island, Cayman Islands
+  [21.3293932, -71.2001844, 'TC'], // Salt Cay
+  [17.918875, -76.8201212, 'JM'],   // Lime Cay
+  [19.666952, -80.065412, null],   // Little Cayman channel
+  [13.238083, 144.651734, 'GU'],    // Cocos Island, Guam
+  [15.241543, 145.712561, 'MP'],   // Mañagaha, Northern Mariana Islands
+  [-14.283748, -170.553323, 'AS'], // Aunuʻu, American Samoa
+  [28.207, -177.3291, 'UM'],       // Eastern Island, Midway
+  [28.22, -177.367, null],         // Midway lagoon
+  [18.37009, -64.75672, 'VI'],    // Whistling Cay, on the US side of The Narrows
+  [18.38629, -64.74039, 'VG'],    // Great Thatch, British Virgin Islands
+  [17.9588744, -62.90400726, 'BL'], // Île Fourchue, Saint-Barthélemy
+  [18.10616363, -63.0147317, 'MF'], // Îlet Pinel, Saint-Martin
+  [16.1701488, -61.109068, 'GP'],  // Terre-de-Bas, Petite Terre
+  [24.62758, -82.87316, 'US'],      // Fort Jefferson, Garden Key
+  [47.06332841, -90.72800654, 'US'], // NPS Devils Island campsite
+  [65.7522073, -168.9407223, 'US'], // Little Diomede
+  [65.7685158, -169.0380898, 'RU'], // Big Diomede
+  [65.761, -168.976, null],         // Bering Strait between the islands
+  [12.5215428, -61.3843048, 'GD'], // Petite Martinique, Grenada
+  [12.53, -61.3837, null],          // Grenada–Saint Vincent island channel
+  [21.39172, -157.69887, 'US'],     // Moku Nui, Hawaiʻi
+  [21.3896, -157.6982, null],       // Mokulua channel
+  [40.694, -74.042, null],           // Upper New York Bay
+  [52.107074, -79.24281, 'CA'],    // Wolf Islet, James Bay
+  [56.514832, -78.783753, null],    // Hudson Bay off Twin Cairns Island
+  [75.8412, -78.827, 'CA'],        // Princess Charlotte Monument, Nunavut
+  [76.321, -97.522, null],          // Open channel between the Cheyne Islands
+  [52.576811, -131.440682, 'CA'],  // Hotspring Island, Haida Gwaii
+  [50.22057, -64.20602, 'CA'],     // Québec gazetteer point on Île aux Perroquets
+  [46.784444, -56.149444, 'PM'],   // Île aux Marins, Saint-Pierre-et-Miquelon
+  [44.45852, -75.83502, 'CA'], [44.4521, -75.8127, 'US'], // Ice and Dark islands
+  [48.726194, -123.358875, null],  // Channel inside an earlier, less detailed survey
+  [44.87665, -79.8374, null],      // Lake nested inside Little Beausoleil
+  [-4.2226, -69.95922, 'unresolved'], // Santa Rosa settlement on the Amazon
+  [5.2877, -52.590, 'GF'],             // Île Royale, French Guiana
+  [-15.767, -69.6885, 'PE'],           // Taquile in Lake Titicaca
+  [-16.032, -69.153, 'BO'],            // Isla del Sol in the same lake
+  [-4.220, -69.9505, null],            // Amazon channel by Santa Rosa
+  [-53.32, -68.6040, 'AR', undefined, ['AR', 'CL']], // East side of Isla Grande
+  [-34.1796294, -58.2557995, 'UY', undefined, ['AR', 'UY']], // Timoteo Domínguez
   [25.7445, 123.4745, 'JP'], [-51.794, -58.61, 'disputed'], [0, -140, null], [48.85, 2.35, null],
 ] as const;
-for (const [lat, lon, expected, id] of controls) {
+for (const [lat, lon, expected, id, shared] of controls) {
   const result = lookup(lat, lon);
   assert.equal(result.deliveryRegion, null);
   if (expected === null) assert.equal(result.island, null);
@@ -41,10 +84,16 @@ for (const [lat, lon, expected, id] of controls) {
     assert.deepEqual(result.island.countryCodes, []);
   } else assert.deepEqual(result.island.countryCodes, [expected]);
   if (id) assert.equal(result.physicalIslandId, id);
+  if (shared) assert.deepEqual(result.territorialTopology.sharedIslandCountryCodes, shared);
   if (id === 'gshhg:6815') {
     assert.equal(result.territorialTopology.landform, expected === 'MX' ? 'island' : 'unknown');
     assert.equal(result.territorialTopology.status, expected === 'MX' ? 'inside' : 'uncertain');
   }
+  if (expected && ['VI', 'PR', 'GU', 'MP', 'AS', 'UM'].includes(expected)) assert.deepEqual(result.island.sovereignCodes, ['US']);
+  if (expected === 'VG' || expected === 'KY' || expected === 'TC') assert.deepEqual(result.island.sovereignCodes, ['GB']);
+  if (expected === 'BL' || expected === 'MF' || expected === 'GP') assert.deepEqual(result.island.sovereignCodes, ['FR']);
+  if (expected === 'PM') assert.deepEqual(result.island.sovereignCodes, ['FR']);
+  if (expected === 'GF') assert.deepEqual(result.island.sovereignCodes, ['FR']);
   if (expected === 'GL') assert.deepEqual(result.island.sovereignCodes, ['DK']);
   if (expected === 'CL') {
     assert.equal(result.island.source, 'natural-earth-global-island-map-units');
@@ -127,5 +176,61 @@ for (const [lat, lon] of conflictingShorelines) {
   assert.equal(result.island, null);
 }
 assert.equal(lookup(45.78, -81.97).territorialTopology, null); // Lake Manitou water
-const count = controls.length + sharing.reduce((n, group) => n + group.pins.length, 0) + territories.length + offshore.length + conflictingShorelines.length + 1;
+
+// The raw global pack can cover ponds with a surrounding island or miss a small
+// island inside a lake. Check the public result against the regional shorelines.
+const reviewedShorelines = [
+  // Oceania controls include a lake in an island and both encodings of the date line.
+  [-16.805, 180, 'island', 'FJ', 'Taveuni'],
+  [-16.805, -180, 'island', 'FJ', 'Taveuni'],
+  [-16.7905, 180, 'water'], // The former coarse Fiji land record reaches the strait.
+  [-17.74805, 168.29543, 'island', 'VU', 'Ifira'],
+  [-14.264, 167.521, 'water'], // Lake Letas
+  [-31.99631, 115.518484, 'water'], // Salt lake on Wadjemup
+  [-44.346133, -176.176697, 'island', 'NZ', 'Rangatira (South East Island)'],
+  [7.124162, 171.350434, 'island', 'MH', 'Ejit'],
+  [7.125775, 171.346069, 'unknown'], // Majuro reef flat
+  [5.330939, 163.029175, 'island', 'FM', 'Lelu'],
+  [7.160866, 134.376131, 'water'], // Eil Malk's enclosed marine lake
+  [-0.53525, 166.922625, 'water'], // Buada Lagoon
+  [-13.910377, -171.8279551, 'water'], // Lake Lanotoʻo
+  [-13.3031254, -176.236127, 'island', 'WF', 'Uvea', 'FR'],
+  [-8.62834, 179.10186, 'island', 'TV', 'Funafala'],
+  [1.983625, -157.476375, 'island', 'KI', 'Kiritimati'],
+  [-18.9376, -159.7346, 'island', 'CK', 'Tapuaetai (One Foot Island)'],
+  [-16.78895, 180, 'water'], // Open water at the old north edge of the survey
+  [-8.6282, 179.0975, 'unknown'], // Funafala reef flat
+  [-18.9299846, -159.7296667, 'island', 'CK', 'Tekopua'],
+  [48.0098831, -88.7709104, 'island', 'US', 'Ryan Island'],
+  [48.006, -88.768, 'water'],
+  [41.82519335, -82.635375, 'island', 'CA', 'Pelee Island'],
+  [41.8251845, -82.6387186, 'unknown'],
+  [24.48328, -110.40348, 'island', 'MX', 'Isla Ballena'],
+  [21.22866, -86.72972, 'water'], // Salina Grande on Isla Mujeres
+  [31.77, -116.624, 'mainland'],
+  [37.8267, -122.423, 'island', 'US', 'Alcatraz Island'],
+  [36.809938, -121.784722, 'unknown'], // State Route 1 bridge deck
+  [37.8295, -75.987279, 'water'], // Mailboat Harbor
+  [18.318471, -65.232749, 'island', 'PR', 'Culebrita', 'US'],
+  [18.320461, -65.236151, 'water'], // Laguna de Molino
+  [18.307698, -64.703533, 'water'], // Salt Pond, St. John
+  [16.1700962, -61.1159541, 'island', 'GP', 'Terre de Bas', 'FR'],
+  [16.1716198, -61.1193224, 'water'], // Terre de Bas western saline
+  [17.724379, -64.656069, 'unknown'], // Great Pond seasonal marsh
+] as const;
+for (const [lat, lon, landform, code, name, sovereign = code] of reviewedShorelines) {
+  const result = lookup(lat, lon);
+  const place = `${lat},${lon}`;
+  assert.equal(result.deliveryRegion, null, place);
+  assert.equal(result.physicalIslandId, undefined, place);
+  if (landform === 'island') {
+    assert.deepEqual(result.island?.countryCodes, [code], place);
+    assert.deepEqual(result.island?.sovereignCodes, [sovereign], place);
+    assert.equal(result.island?.territory, name, place);
+  } else {
+    assert.equal(result.island, null, place);
+  }
+  assert.equal(result.territorialTopology?.landform, landform === 'water' ? undefined : landform, place);
+}
+const count = controls.length + reviewedShorelines.length + sharing.reduce((n, group) => n + group.pins.length, 0) + territories.length + offshore.length + conflictingShorelines.length + 1;
 console.log(`Matched all ${count} complete-pack controls.`);
