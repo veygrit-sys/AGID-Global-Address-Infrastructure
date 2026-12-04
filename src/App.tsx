@@ -40,7 +40,7 @@ LANGUAGES,
 normalizeAddressText,
 translateAddressOpenSource
 } from './lib/addressUtils';
-import { decodeAgidToResult, deviceAgidSelection, getAgidCoordinates, looksLikeAGID16, restoreAgidSelection } from './lib/agidSelection';
+import { confirmedSelectionCountry, decodeAgidToResult, deviceAgidSelection, getAgidCoordinates, looksLikeAGID16, restoreAgidSelection } from './lib/agidSelection';
 import type { BuildingNameCandidate } from './lib/buildingName';
 import type { MapAddressFeatureCandidate } from './lib/mapFeatureAddress';
 import type { DroneLandingAssessment } from './lib/droneAssessment';
@@ -479,29 +479,25 @@ export default function App() {
     }
   }, []);
 
-  // Territory Lab Statistics Logic
-  useEffect(() => {
-    if (isTerritoryLabOpen && clickedAgid) {
-      const cc = clickedAgid.prefix;
-      if (labCountryStats?.country_code === cc) return; // Prevent loop
+  const selectedCountry = useMemo(() => clickedAgid ? confirmedSelectionCountry(clickedAgid) : '', [clickedAgid]);
 
-      setIsLoadingLabStats(true);
-      import('./services/GeoAdminService')
-        .then(({ fetchCountryStats }) => fetchCountryStats(cc))
-        .then(data => {
-          setLabCountryStats(data);
-          setIsLoadingLabStats(false);
-        })
-        .catch(err => {
-          console.error("Failed to fetch lab stats:", err);
-          setIsLoadingLabStats(false);
-        });
-    }
-  }, [isTerritoryLabOpen, clickedAgid?.id, labCountryStats?.country_code]);
+  useEffect(() => {
+    if (!isTerritoryLabOpen) return;
+    setLabCountryStats(null);
+    setIsLoadingLabStats(Boolean(selectedCountry));
+    if (!selectedCountry) return;
+    let active = true;
+    import('./services/GeoAdminService')
+      .then(({ fetchCountryStats }) => fetchCountryStats(selectedCountry))
+      .then(data => { if (active) setLabCountryStats(data); })
+      .catch(err => console.error('Failed to fetch lab stats:', err))
+      .finally(() => { if (active) setIsLoadingLabStats(false); });
+    return () => { active = false; };
+  }, [isTerritoryLabOpen, selectedCountry]);
 
   useEffect(() => {
     if (clickedAgid) {
-      const pattern = getPatternForPrefix(clickedAgid.prefix) || {
+      const pattern = getPatternForPrefix(selectedCountry) || {
         country: 'Experimental',
         format: 'N'.repeat(postalDigitCount),
         regex: /.*/,
@@ -523,7 +519,7 @@ export default function App() {
       }
       setLabGeneratedCode(code);
     }
-  }, [clickedAgid?.id, postalLabStyle, postalDigitCount]);
+  }, [clickedAgid?.id, selectedCountry, postalLabStyle, postalDigitCount]);
 
   const registryStats = useMemo(() => {
     const regionStats: Record<string, any> = {};
@@ -1584,12 +1580,12 @@ export default function App() {
               if (!clickedAgid) {
                 const result = deviceAgidSelection(position.coords);
                 setClickedAgid(result);
-                reverseGeocode(latitude, longitude, result.prefix, result.isSea, true);
+                reverseGeocode(result, true);
               } else {
                 // Periodically retry with high precision for the LOCKED spot if address is still vague
                 // This satisfies "Attempt to get accurate address in the meantime"
                 if (!clickedAddress || clickedAddress.includes("Unnamed") || clickedAddress.includes("Unknown") || clickedAddress.includes("Loading")) {
-                  reverseGeocode(clickedAgid.lat, clickedAgid.lon, clickedAgid.prefix, clickedAgid.isSea, true);
+                  reverseGeocode(clickedAgid, true);
                 }
               }
             }
@@ -2093,17 +2089,19 @@ export default function App() {
 
   const lastGeocodeRequestRef = useRef<string | null>(null);
 
-  const reverseGeocode = React.useCallback(async (l: number, n: number, prefix: string, isSeaLoc: boolean, isClicked: boolean = false) => {
+  const reverseGeocode = React.useCallback(async (selection: AGIDResult, isClicked = false) => {
+    const { lat: l, lon: n, isSea: isSeaLoc } = selection;
     if (!Number.isFinite(l) || !Number.isFinite(n)) return;
+    const countryHint = confirmedSelectionCountry(selection);
 
     if (!externalAddressDataEnabled) {
-      const localOnly = `${prefix || 'AGID'} ${encodeAGID(l, n).id}`;
+      const localOnly = `${countryHint || 'AGID'} ${selection.id}`;
       if (isClicked) {
         setClickedAddress(prev => prev !== localOnly ? localOnly : prev);
         setClickedAddressLang(prev => prev !== 'AGID' ? 'AGID' : prev);
         setClickedAddressDetails(prev => {
           const next = {
-            country_code: isSeaLoc ? undefined : prefix.toLowerCase(),
+            country_code: isSeaLoc ? undefined : countryHint.toLowerCase(),
             privacy_mode: 'local-only',
           };
           return JSON.stringify(prev) === JSON.stringify(next) ? prev : next as any;
@@ -2118,20 +2116,20 @@ export default function App() {
       return;
     }
 
-    const currentKey = JSON.stringify([l, n, prefix, isSeaLoc, isClicked, addressLanguage, isShippingMode]);
+    const currentKey = JSON.stringify([selection.id, l, n, countryHint, isSeaLoc, isClicked, addressLanguage, isShippingMode]);
     if (lastGeocodeRequestRef.current === currentKey) return;
     lastGeocodeRequestRef.current = currentKey;
 
     // Helper to wait
 
     try {
-      // Determine languages based on AGID prefix and sea status
+      // Determine languages based on the assessed country and sea status
       let langs: string[] = [];
 
       if (isSeaLoc) {
         langs = ['en'];
       } else {
-        const cc = prefix.toLowerCase();
+        const cc = countryHint.toLowerCase();
         langs = getAgidAddressTabLanguages({
           countryCode: cc,
           preferredLanguage: addressLanguage,
@@ -2152,7 +2150,7 @@ export default function App() {
       let nearbyPlaceLoader: ((lat: number, lon: number, radiusMeters?: number) => Promise<any>) | null = null;
       let nearestRoadLoader: ((lat: number, lon: number, radiusMeters?: number) => Promise<any>) | null = null;
       try {
-        const countryCode = isSeaLoc ? '' : prefix;
+        const countryCode = isSeaLoc ? '' : countryHint;
         const { regionalReverseGeocode, fetchNearbyOSMPlaces, fetchNearestRoad } = await loadGeocodingService();
         nearbyPlaceLoader = fetchNearbyOSMPlaces;
         nearestRoadLoader = fetchNearestRoad;
@@ -2255,13 +2253,13 @@ export default function App() {
           // Pre-fetch ALL active languages concurrently for near-instant switching
           langs.forEach(langCode => {
             if (langCode !== primaryLang) {
-              fetchAddressForLang(l, n, langCode, true, isSeaLoc ? '' : prefix);
+              fetchAddressForLang(l, n, langCode, true, isSeaLoc ? '' : countryHint);
             }
           });
 
           // Also trigger precision translation in background if enabled
           if (addressLanguage && langs.includes(addressLanguage)) {
-             fetchAddressForLang(l, n, addressLanguage, true, isSeaLoc ? '' : prefix, true);
+             fetchAddressForLang(l, n, addressLanguage, true, isSeaLoc ? '' : countryHint, true);
           }
         }
       } else if (data && data.elevation !== undefined) {
@@ -2292,7 +2290,7 @@ export default function App() {
       if (!coords) return;
 
       const timer = setTimeout(() => {
-        reverseGeocode(coords.lat, coords.lon, clickedAgid.prefix, clickedAgid.isSea, true);
+        reverseGeocode(clickedAgid, true);
         setClickedAddressTab(prev => prev !== defaultAddrTab ? defaultAddrTab : prev);
       }, 500);
       return () => clearTimeout(timer);
@@ -2331,7 +2329,7 @@ export default function App() {
         const result = deviceAgidSelection(position.coords);
         setClickedAgid(result);
         setClickedAddress("Loading address...");
-        reverseGeocode(latitude, longitude, result.prefix, result.isSea, true);
+        reverseGeocode(result, true);
 
         // Fetch for clicked panel specifically
         fetch(`/api/nominatim/reverse?lat=${latitude}&lon=${longitude}&zoom=18&addressdetails=1`)
@@ -2704,15 +2702,16 @@ export default function App() {
         setClickedAddress("Loading address...");
         setClickedAddressEn("Loading address...");
 
+        const countryHint = confirmedSelectionCountry(result);
         const preferredAddressLanguage = addressLanguage === 'local'
-          ? (COUNTRY_LANGUAGES[result.prefix.toLowerCase()]?.[0] || 'en')
+          ? (COUNTRY_LANGUAGES[countryHint.toLowerCase()]?.[0] || 'en')
           : (addressLanguage || 'en');
         const lookupAddressLanguage = preferredAddressLanguage === 'en_domestic'
           ? 'en'
           : preferredAddressLanguage;
 
         // Use address language settings here; appLanguage is only for the UI.
-        loadGeocodingService().then(({ regionalReverseGeocode }) => regionalReverseGeocode(newLat, newLng, lookupAddressLanguage, result.prefix)).then(async data => {
+        loadGeocodingService().then(({ regionalReverseGeocode }) => regionalReverseGeocode(newLat, newLng, lookupAddressLanguage, countryHint)).then(async data => {
           if (data && data.address) {
             const addressDetails = {
               ...data.address,
@@ -2732,7 +2731,7 @@ export default function App() {
             setClickedAddressDetails(addressDetails);
           }
         });
-        loadGeocodingService().then(({ regionalReverseGeocode }) => regionalReverseGeocode(newLat, newLng, 'en', result.prefix)).then(async data => {
+        loadGeocodingService().then(({ regionalReverseGeocode }) => regionalReverseGeocode(newLat, newLng, 'en', countryHint)).then(async data => {
           if (data && data.address) {
             const formatted = await formatAddress({
               ...data.address,
@@ -3246,7 +3245,7 @@ export default function App() {
         centerSelectionEnabledRef.current = true;
         setClickedAgid(result);
         setClickedAddress("Loading address...");
-        reverseGeocode(center.lat, center.lng, result.prefix, result.isSea, true);
+        reverseGeocode(result, true);
       }
     };
 
@@ -3407,7 +3406,7 @@ export default function App() {
     setClickedAddress("住所を取得中...");
 
     // Use consolidated logic for resolving address with pre-fetching
-    reverseGeocode(clickLat, clickLng, result.prefix, result.isSea, true);
+    reverseGeocode(result, true);
     });
 
 
@@ -5044,7 +5043,6 @@ export default function App() {
               isAgidPinnedToGps={isAgidPinnedToGps}
               setIsAgidPinnedToGps={setIsAgidPinnedToGps}
               userLocation={userLocation}
-              reverseGeocode={reverseGeocode}
               showAlert={showAlert}
               setIsQrVisible={setIsQrVisible}
               isQrVisible={isQrVisible}
@@ -5373,9 +5371,9 @@ export default function App() {
           setClickedAddress("Loading address...");
 
           // Fetch address
-          const cc = result.prefix.toLowerCase();
-          const primaryLang = COUNTRY_LANGUAGES[cc]?.[0] || 'en';
-          fetchAddressForLang(lat, lng, primaryLang, true, result.isSea ? '' : result.prefix);
+          const countryHint = confirmedSelectionCountry(result);
+          const primaryLang = COUNTRY_LANGUAGES[countryHint.toLowerCase()]?.[0] || 'en';
+          fetchAddressForLang(lat, lng, primaryLang, true, countryHint);
 
           // Auto-zoom
           map.current.flyTo({

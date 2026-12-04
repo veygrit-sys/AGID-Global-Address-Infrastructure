@@ -1,3 +1,4 @@
+import { certifiedLandCountry, countryInteriorSource } from './countryInteriors';
 import { africanMainlandSource } from './africanMainland';
 import { matchReviewedGeography } from './reviewedGeography';
 import { frontierAreaAt } from './europeFrontierAreas';
@@ -1181,6 +1182,15 @@ export function getRegionInfo(lat: number, lon: number): RegionInfo {
       island.version = administration.version;
       island.relation = administration.relation;
     }
+  }
+  // Fill a gap only after the regional, island, inland-water and territorial surveys.
+  if (!island && !administration && !coast && !region.mapUnitMatch && !region.waterMatch
+      && !matchLandBorderPoint(lat, normLon) && !frontierAreaAt(normLon, lat)) {
+    const code = certifiedLandCountry([normLon, lat, normLon, lat]);
+    if (code) return rememberRegion(lat, normLon, {
+      prefix: code, name: mapUnitNames.get(code) ?? code, gridSize: 4.4, isSea: false,
+      mapUnitMatch: { ...countryInteriorSource, relation: 'inside', codes: [code] },
+    });
   }
   // The detailed regional shoreline surveys take priority over a generalized shoreline.
   if (!island || (coast && coast.surface !== 'land') ||
