@@ -450,7 +450,7 @@ export async function resolveAgidLocal(input: AgidLocalResolverInput): Promise<A
         ? new Intl.DisplayNames(['en'], { type: 'region' }).of(countryCode) : '';
     const countryFields = { country_code: countryCode.toLowerCase(), country: countryName ?? '',
       countryCode: '', countrycode: '', cc: '' };
-    const waterName = agid.isSea && geography?.surface === 'water' ? agid.regionName : '';
+    const waterName = agid.isSea && geography?.surface === 'water' ? (agid.marineArea?.name ?? agid.regionName) : '';
     apiAddress = { ...(waterName && { water: waterName, natural_feature: waterName }),
       ...apiAddress, ...countryFields };
     if (details) details = { ...details, ...countryFields };
