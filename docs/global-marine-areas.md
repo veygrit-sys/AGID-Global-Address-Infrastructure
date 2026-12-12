@@ -24,7 +24,7 @@ The candidate polygon for Valparaíso Bay (MRGID 31694) had no area of intersect
 - **British Oceanographic Data Centre (2023)** supplies SeaVoX water-body extents v19, distributed by Flanders Marine Institute through Marine Regions under CC BY 4.0. The pinned Catalogue of Life mirror simplifies shapes. The source manifest documents the Turkish strait cut lines and the source Marmara Sea geometry. [Dataset DOI](https://doi.org/10.14284/590) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 - **Flanders Marine Institute (VLIZ), Marine Regions Gazetteer**, supplies additional bay and inlet geometry under CC BY 4.0. AGID retains the supplied holes and multipart boundaries and adds display names, bounds and representative points. [Gazetteer](https://www.marineregions.org/gazetteer.php) · [Terms](https://www.marineregions.org/disclaimer.php) · [Pinned distribution](https://github.com/CatalogueOfLife/col-gazetteers/tree/74ee81272039daa301d883a6a2fa319410d76e63/mrgid)
 
-Use Python 3 with GDAL/OGR, GEOS and NumPy. The source manifest pins the input checksums. The labels can be regenerated from the network or from a directory containing those inputs. The physical mask generator consumes the two checksum-pinned Natural Earth shapefiles listed in its header.
+Use Python 3 with GDAL/OGR, GEOS and NumPy. The source manifest pins the input checksums. The labels can be regenerated from the network or from a directory containing those inputs. The physical mask generator consumes the two checksum-pinned Natural Earth shapefiles listed in its header. Both generators emit their accompanying data shards alongside the manifest. The web build precaches these bundles for offline use.
 
 ```sh
 python3 scripts/build-global-marine-labels.py

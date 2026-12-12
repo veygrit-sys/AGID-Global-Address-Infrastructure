@@ -1,4 +1,6 @@
 import data from '../data/physicalOceanInterior.json';
+import northRows from '../data/physical-ocean-interior/north-rows.json';
+import southRows from '../data/physical-ocean-interior/south-rows.json';
 
 export const physicalOceanInteriorSource = {
   source: 'natural-earth-ocean-interiors',
@@ -51,7 +53,9 @@ export function isPhysicalOceanInterior(lat: number, longitude: number, labelId?
     const y = Math.floor((north - lat) * grid.scale);
     const x = Math.floor((lon - west) * grid.scale);
     const row = upperBound(grid.rowStarts, y) - 1;
-    const edges = runEdges(grid.rowRuns[row]);
+    const encoded = grid.rowRuns?.[row] ?? (row < northRows.length
+      ? northRows[row] : southRows[row - northRows.length]);
+    const edges = runEdges(encoded);
     return upperBound(edges, x) % 2 === 1;
   }
   return false;

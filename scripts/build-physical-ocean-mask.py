@@ -10,6 +10,7 @@ Only ocean interiors are encoded. Omitted cells mean "no evidence".
 """
 import argparse
 import base64
+from bisect import bisect_left
 import hashlib
 import json
 from pathlib import Path
@@ -118,6 +119,20 @@ def generate(bounds, scale, ocean, coastline, islands):
     return {'bounds': bounds, 'scale': scale, 'rowStarts': starts, 'rowRuns': rows}
 
 
+def write_packs(output, grids):
+    # Keep each web precache asset below the JS chunk budget. Run indices stay
+    # global to preserve rows that cross a latitude-band boundary.
+    worldwide = grids[-1]
+    runs = worldwide.pop('rowRuns')
+    equator_row = worldwide['bounds'][3] * worldwide['scale']
+    split = bisect_left(worldwide['rowStarts'], equator_row)
+    directory = output.parent / 'physical-ocean-interior'
+    directory.mkdir(parents=True, exist_ok=True)
+    for filename, value in [('north-rows.json', runs[:split]), ('south-rows.json', runs[split:])]:
+        (directory / filename).write_text(json.dumps(value, separators=(',', ':')) + '\n')
+    output.write_text(json.dumps({'grids': grids}, separators=(',', ':')) + '\n')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('input_dir', type=Path)
@@ -136,7 +151,7 @@ def main():
         grids.append(fine)
     grids.extend(generate(b, 128, ocean, coast.GetLayer(0), islands) for b in INSETS)
     grids.append(generate((-180, -90, 180, 90), 64, ocean, coast.GetLayer(0), islands))
-    args.output.write_text(json.dumps({'grids': grids}, separators=(',', ':')) + '\n')
+    write_packs(args.output, grids)
 
 
 if __name__ == '__main__':

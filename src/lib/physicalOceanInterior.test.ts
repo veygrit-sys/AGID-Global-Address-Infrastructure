@@ -42,3 +42,16 @@ test('narrow-feature windows require the corroborating feature and retain shores
   assert.equal(isPhysicalOceanInterior(40.15, 26.405, 'mrgid:3721'), false);
   assert.equal(isPhysicalOceanInterior(41.1192, 29.101, 'mrgid:3725'), false);
 });
+
+test('hemisphere packs reconstruct every row of the verified physical mask', async () => {
+  const { createHash } = await import('node:crypto');
+  const { default: metadata } = await import('../data/physicalOceanInterior.json');
+  const { default: northRows } = await import('../data/physical-ocean-interior/north-rows.json');
+  const { default: southRows } = await import('../data/physical-ocean-interior/south-rows.json');
+  const grids = metadata.grids.map(grid => grid.rowRuns ? grid : {
+    ...grid, rowRuns: northRows.concat(southRows),
+  });
+  const digest = createHash('sha256').update(JSON.stringify({ grids }) + '\n').digest('hex');
+  // Canonical JS representation of the unsplit, source-verified mask.
+  assert.equal(digest, '93c7823ca5170015edaf4dd37bd2511ace94e32371b698f6d3a8700a00e6b8af');
+});

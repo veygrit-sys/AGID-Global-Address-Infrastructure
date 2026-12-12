@@ -9,6 +9,11 @@ function manualVendorChunk(id: string) {
   const normalizedId = id.replace(/\\/g, '/');
 
   // Keep independently versioned boundary extracts cacheable across app-only changes.
+  const marineRings = normalizedId.match(/\/src\/data\/global-marine-labels\/rings-(\d+)\.json$/);
+  if (marineRings) return 'geography-marine-rings-' + marineRings[1];
+  const physicalRows = normalizedId.match(/\/src\/data\/physical-ocean-interior\/(north|south)-rows\.json$/);
+  if (physicalRows) return 'geography-ocean-interior-' + physicalRows[1];
+  if (normalizedId.endsWith('/src/data/physicalOceanInterior.json')) return 'geography-ocean-interior';
   const polygonDetail = normalizedId.match(/\/src\/data\/(naLakes|naMexico|naEstuary|caribbean|caribbeanAntilles|oceania(?:Australasia|Melanesia|Micronesia|Polynesia|IslandLakes))PolygonDetail\.json$/);
   if (polygonDetail) return `geography-${polygonDetail[1]}-polygon-detail`;
   const reviewedRegion = normalizedId.match(/\/src\/data\/(africanBorderRivers|usMexico|northernCentralAmerica|southernCentralAmerica|southAmerica(?:North|South|Andes|Offshore)|canada(?:Arctic|Atlantic|Freshwater|Hudson|Pacific)|us(?:AtlanticIslands|PacificIslands|PacificTerritories)|(?:caribbeanTerritorial|lesserAntilles|greaterAntilles)Islands)Reviewed\.json$/);

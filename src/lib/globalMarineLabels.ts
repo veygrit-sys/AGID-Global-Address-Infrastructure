@@ -1,4 +1,5 @@
 import catalogue from '../data/globalMarineLabels.json';
+import { marineRingPacks } from '../data/global-marine-labels/index';
 
 export interface GlobalMarineLabel {
   id: string;
@@ -139,7 +140,16 @@ export function createMarineLabelMatcher(areas: MarineArea[]) {
 
 let matcher: ReturnType<typeof createMarineLabelMatcher>;
 export function matchGlobalMarineLabel(lat: number, lon: number) {
-  matcher ??= createMarineLabelMatcher(catalogue.areas);
+  if (!matcher) {
+    const areas = catalogue.areas.map(({ id, name, source, parts }) => ({
+      id, name, source,
+      parts: parts.map(({ bounds, ringRanges }) => ({
+        bounds,
+        rings: ringRanges.flatMap(([pack, start, end]) => marineRingPacks[pack].slice(start, end)),
+      })),
+    }));
+    matcher = createMarineLabelMatcher(areas);
+  }
   return matcher(lat, lon);
 }
 
