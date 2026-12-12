@@ -468,3 +468,19 @@ test('CLI preserves the issued prefix and exposes both land-border candidates fo
   assert.equal(retained.prefix, 'LA');
   assert.deepEqual(retained.landBorder.codes, ['IN', 'PK']);
 });
+
+test('marine name and routing prefix remain distinguishable across CLI formats', async () => {
+  const pin = await runAgidCli(['encode', '--lat=-59', '--lon=-64.69', '--json']);
+  assert.equal(pin.exitCode, 0);
+  const { id, prefix, marineArea } = JSON.parse(pin.stdout);
+  assert.equal(marineArea.name, 'Drake Passage');
+  assert.equal(prefix, id.slice(0, 2));
+
+  const center = await runAgidCli(['decode', id, '--json']);
+  assert.equal(center.exitCode, 0);
+  assert.deepEqual(JSON.parse(center.stdout).marineArea, marineArea);
+
+  const polygon = await runAgidCli(['polygon', id, '--geojson']);
+  assert.equal(polygon.exitCode, 0);
+  assert.deepEqual(JSON.parse(polygon.stdout).properties.marineArea, marineArea);
+});

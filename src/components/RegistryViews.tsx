@@ -35,7 +35,7 @@ function getMajorCategory(item: any) {
 
 export function FullSeaRegistryView({ registry, onClose, onSelect }: { registry: any[], onClose: () => void, onSelect: (item: any) => void }) {
   const [search, setSearch] = useState("");
-  const [typeFilter, setTypeFilter] = useState<'all' | 'Named Sea' | 'Ocean Segment'>('all');
+  const [typeFilter, setTypeFilter] = useState<'all' | 'Named Sea' | 'Marine label' | 'Ocean Segment'>('all');
   const [areaFilter, setAreaFilter] = useState('all');
   const [sortBy, setSortBy] = useState<'name' | 'id' | 'prefix'>('prefix');
 
@@ -111,7 +111,7 @@ export function FullSeaRegistryView({ registry, onClose, onSelect }: { registry:
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 group-focus-within:text-blue-500 transition-colors" />
             <input 
               type="text" 
-              placeholder="Search by name, IHO code, or prefix..."
+              placeholder="Search by name, area ID, or prefix..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 pl-10 pr-4 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
@@ -119,7 +119,7 @@ export function FullSeaRegistryView({ registry, onClose, onSelect }: { registry:
           </div>
           
           <div className="flex items-center gap-2 overflow-x-auto pb-1 md:pb-0 scrollbar-hide">
-            {['all', 'Named Sea', 'Ocean Segment'].map((type) => (
+            {['all', 'Named Sea', 'Marine label', 'Ocean Segment'].map((type) => (
               <button
                 key={type}
                 onClick={() => setTypeFilter(type as any)}
@@ -154,7 +154,7 @@ export function FullSeaRegistryView({ registry, onClose, onSelect }: { registry:
           <div className="flex items-center gap-1">
             {[
               { id: 'prefix', label: 'AGID Prefix' },
-              { id: 'id', label: 'IHO Code' },
+              { id: 'id', label: 'Area ID' },
               { id: 'name', label: 'Name' }
             ].map((opt) => (
               <button
@@ -184,9 +184,9 @@ export function FullSeaRegistryView({ registry, onClose, onSelect }: { registry:
             >
               <div className="min-w-0">
                 <div className="flex items-center gap-2 mb-1.5">
-                  <span className="px-2.5 py-1 bg-blue-50 text-blue-600 rounded-lg font-mono text-[11px] font-black border border-blue-100 group-hover:bg-blue-600 group-hover:text-white group-hover:border-blue-600 transition-all">
+                  {item.prefix && <span className="px-2.5 py-1 bg-blue-50 text-blue-600 rounded-lg font-mono text-[11px] font-black border border-blue-100 group-hover:bg-blue-600 group-hover:text-white group-hover:border-blue-600 transition-all">
                     {item.prefix}
-                  </span>
+                  </span>}
                   <span className="px-2.5 py-1 bg-slate-50 text-slate-500 rounded-lg font-mono text-[11px] font-black border border-slate-100">
                     {item.id}
                   </span>

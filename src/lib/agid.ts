@@ -15,6 +15,9 @@ import { globalInlandWaterSource, globalIslandSource, isGlobalInlandWater, legac
  */
 
 import namedSeaPrefixes from '../data/namedSeaPrefixes.json';
+import marineRoutingParents from '../data/marineRoutingParents.json';
+import { isPhysicalOceanInterior, physicalOceanInteriorSource } from './physicalOceanInterior';
+import { globalMarineLabelRegistryEntries, matchGlobalMarineLabel, type GlobalMarineLabel } from './globalMarineLabels';
 import { COUNTRIES } from '../constants/countries';
 import { combineWasmU32Pair, getAgidWasmCore } from './agidWasm';
 import { issuanceLongitude, quantizeAgidCell } from './agidProjection';
@@ -30,6 +33,8 @@ export { COUNTRY_REGIONS, LAND_REGIONS, SEA_REGIONS };
 
 const BASE32_ALPHABET = AGID_HASH_ALPHABET;
 const SEA_PREFIX_BY_ID = new Map(Object.entries(namedSeaPrefixes));
+const marineParents: Readonly<Record<string, string>> = marineRoutingParents;
+const seaNamesById = new Map(SEA_REGIONS.map(sea => [sea.id, sea.name]));
 const reviewedWaterNames = {
   INLAND_WATER: 'Inland water',
   ARCT: 'Arctic Ocean',
@@ -279,6 +284,7 @@ export interface AGIDResult {
   island?: AgidIslandAssessment;
   mapUnitMatch?: CountryMapUnitMatch;
   waterMatch?: Pick<CountryMapUnitMatch, 'source' | 'version' | 'attribution'>;
+  marineArea?: GlobalMarineLabel;
   coastalUncertainty?: Pick<CountryMapUnitMatch, 'source' | 'version' | 'attribution'>;
   administrativeMatch?: CountryMapUnitMatch;
   landBorder?: LandBorderMatch;
@@ -357,6 +363,7 @@ export function encodeAGID(lat: number, lon: number): AGIDResult {
     gridSize: 4.4, // ~4.4m average resolution (2^21 divisions per face)
     regionName: region.name,
     regionPolygon: region.polygon,
+    ...(region.marineArea && { marineArea: region.marineArea }),
     ...(region.island && { island: region.island }),
     ...(region.mapUnitMatch && { mapUnitMatch: region.mapUnitMatch }),
     ...(region.waterMatch && { waterMatch: region.waterMatch }),
@@ -608,6 +615,7 @@ interface RegionInfo {
   island?: AgidIslandAssessment;
   mapUnitMatch?: CountryMapUnitMatch;
   waterMatch?: Pick<CountryMapUnitMatch, 'source' | 'version' | 'attribution'>;
+  marineArea?: GlobalMarineLabel;
   coastalUncertainty?: Pick<CountryMapUnitMatch, 'source' | 'version' | 'attribution'>;
   administrativeMatch?: CountryMapUnitMatch;
   landBorder?: LandBorderMatch;
@@ -624,9 +632,13 @@ function copyRegionInfo(result: RegionInfo): RegionInfo {
   if (copy.mapUnitMatch) copy.mapUnitMatch = { ...copy.mapUnitMatch, codes: [...copy.mapUnitMatch.codes] };
   if (copy.coastalUncertainty) copy.coastalUncertainty = { ...copy.coastalUncertainty };
   if (copy.waterMatch) copy.waterMatch = { ...copy.waterMatch };
+  if (copy.marineArea) copy.marineArea = { ...copy.marineArea };
   if (copy.administrativeMatch) copy.administrativeMatch = { ...copy.administrativeMatch, codes: [...copy.administrativeMatch.codes] };
   return copy;
 }
+
+// The legacy southern-latitude fallback also uses AQ outside its mapped land.
+const knownLandHints = new Set([...COUNTRY_REGIONS.map(region => region.code), 'AQ']);
 
 function rememberRegion(lat: number, lon: number, result: RegionInfo): RegionInfo {
   const local = frontierAreaAt(lon,lat);
@@ -646,6 +658,20 @@ function rememberRegion(lat: number, lon: number, result: RegionInfo): RegionInf
       result.isSea = false;
       delete result.polygon;
     }
+  }
+  if (!result.island && !result.landBorder && !result.coastalUncertainty && !result.administrativeMatch
+      && !result.mapUnitMatch && result.prefix !== 'INLAND_WATER' && result.waterMatch?.source !== globalInlandWaterSource.source
+      && (result.isSea || (!result.waterMatch && knownLandHints.has(result.prefix)))) {
+    // The cartographic feature only supplies a name. Changing an uncorroborated
+    // land hint also requires a positive physical-ocean cell and no physical land.
+    const label = matchGlobalMarineLabel(lat, lon);
+    if (label && !result.isSea && isPhysicalOceanInterior(lat, lon, label.id)
+        && !isGlobalInlandWater(lat, lon) && !matchGlobalLandform(lat, lon)) {
+      const parent = marineParents[label.id];
+      const name = seaNamesById.get(parent);
+      if (name) result = { prefix: parent, name, isSea: true, gridSize: result.gridSize, waterMatch: physicalOceanInteriorSource };
+    }
+    if (label && result.isSea) result.marineArea = label;
   }
   LAST_LAT = lat;
   LAST_LON = lon;
@@ -1538,6 +1564,8 @@ export function generateFullSeaRegistry(): any[] {
       area: parentOcean
     });
   }
+
+  result.push(...globalMarineLabelRegistryEntries());
 
   // 2. Add all Ocean Grid segments
   for (const o of OCEANS) {
