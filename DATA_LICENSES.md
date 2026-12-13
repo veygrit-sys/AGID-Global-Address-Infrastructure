@@ -211,3 +211,7 @@ License review required before redistribution
 
 This status is compatible with research and source discovery. It is not a claim
 that the data can be redistributed.
+
+## World marine registry (2026-12-13)
+
+The [offline marine registry](data/marine-registry/) contains GeoNames names, aliases and representative points (CC BY 4.0), ocean matches derived from Flanders Marine Institute's *Global Oceans and Seas*, v1 (CC BY 4.0), and lake matches from Natural Earth (public domain). The 29 selected, compressed and indexed IHO v3 boundary geometries and their derivatives are licensed separately under **CC BY-NC-SA 4.0**. The archive includes source editions, attribution, modifications and terms. [GeoNames](https://www.geonames.org/export/) · [GOaS v1](https://doi.org/10.14284/542) · [Natural Earth lakes](https://www.naturalearthdata.com/downloads/10m-physical-vectors/10m-lakes/) · [IHO Sea Areas v3](https://doi.org/10.14284/323) · [Boundary licence](https://creativecommons.org/licenses/by-nc-sa/4.0/)
