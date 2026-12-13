@@ -163,7 +163,7 @@ This policy is implemented in `src/lib/addressCoveragePolicy.ts` and surfaced th
 AGID uses open-source data as evidence layers:
 
 - Map rendering: MapLibre GL, OpenFreeMap/OpenStreetMap-compatible tiles, PMTiles-ready paths.
-- Marine names: the [offline catalogue of global marine areas](docs/global-marine-areas.md) covers named bays, straits and other waters.
+- Marine names: the [offline catalogue of global marine areas](docs/global-marine-areas.md) covers named bays, straits and other waters. The [world marine registry](data/marine-registry/) provides offline name and alias search across 153,453 records and six-character sea codes for 29 mapped areas.
 - Geometry and analysis: Turf, OpenLayers, generated GeoJSON, optional GDAL/QGIS/PostGIS review paths.
 - Geocoding and place labels: OSM/Nominatim-style data, Photon-compatible search, Overpass, OpenFreeMap/Overture-ready building and public map-feature label candidates.
 - Postal/address rules: local address-format metadata, libaddressinput/OpenCage-style formatting concepts, official postal APIs when available, and open postal datasets where quality is sufficient.

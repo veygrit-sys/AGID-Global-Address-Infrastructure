@@ -31,3 +31,7 @@ python3 scripts/build-global-marine-labels.py
 python3 scripts/build-physical-ocean-mask.py /path/to/natural-earth/10m_physical src/data/physicalOceanInterior.json
 npm run verify:agid16
 ```
+
+## Six-character sea codes
+
+The [world marine registry](../data/marine-registry/) provides a separately downloadable name index and boundary database. Its six-character codes identify named water bodies. An AGID identifies a grid cell. The December 2026 registry contains 153,453 GeoNames records and 29 issued codes with indexed boundaries. Searching by coordinates returns every registered boundary covering the point, including shared edges. [Browse the issued codes](../data/marine-registry/issued_codes_20261213.csv).
