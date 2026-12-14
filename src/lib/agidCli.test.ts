@@ -484,3 +484,36 @@ test('marine name and routing prefix remain distinguishable across CLI formats',
   assert.equal(polygon.exitCode, 0);
   assert.deepEqual(JSON.parse(polygon.stdout).properties.marineArea, marineArea);
 });
+
+test('marine references are primary on the CLI and retain explicit legacy widths', async () => {
+  const args = ['encode', '--lat', '57', '--lon', '3'];
+  const text = '0GRP5EKET3 / 1S0001';
+  const human = (await runAgidCli(args)).stdout;
+  assert.equal(human.split('\n')[0], 'AGID: ' + text);
+  assert.match(human, /Sea: North Sea/);
+  assert.doesNotMatch(human, /Issued ID prefix/);
+  const offshore = (await runAgidCli(['encode', '--lat', '20', '--lon', '133'])).stdout;
+  assert.match(offshore, /Philippine Sea/);
+  assert.doesNotMatch(offshore, /China/);
+  for (const width of ['12', '16']) {
+    const result = await runAgidCli([...args, '--id-length', width]);
+    assert.equal(result.stdout.split('\n')[0].slice(6).length, Number(width));
+  }
+  const encode = JSON.parse((await runAgidCli([...args, '--json'])).stdout);
+  assert.equal(encode.id, '7D0GRP5EKET3');
+  assert.equal(encode.seaReference.text, text);
+  const decoded = JSON.parse((await runAgidCli(['decode', text, '--json'])).stdout);
+  assert.equal(decoded.prefix, undefined);
+  assert.deepEqual(decoded.cell, encode.cell);
+  assert.equal(decoded.id, text);
+  const polygon = JSON.parse((await runAgidCli(['polygon', text, '--geojson'])).stdout);
+  assert.equal(polygon.properties.seaReference.text, text);
+  const valid = JSON.parse((await runAgidCli(['validate', text, '--json'])).stdout);
+  assert.equal(valid.kind, 'sea-reference');
+  assert.equal(valid.valid, true);
+  const resolved = JSON.parse((await runAgidCli(['resolve', text, '--json'])).stdout);
+  assert.equal(resolved.agid.seaReference.text, text);
+  const wrong = '0GRP5EKET3 / 0S0001';
+  assert.equal(JSON.parse((await runAgidCli(['validate', wrong, '--json'])).stdout).valid, false);
+  assert.equal(JSON.parse((await runAgidCli(['resolve', wrong, '--json'])).stdout).status, 'invalid');
+});

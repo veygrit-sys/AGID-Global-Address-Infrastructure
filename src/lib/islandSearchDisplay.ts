@@ -31,7 +31,9 @@ export function selectedMapReferences(result: AGIDResult, locale: string) {
   if (label && status === 'needs-confirmation' && (island?.status === 'japan-position' || isNamedJapaneseRemoteIsland(island))) {
     label += japanese ? ' · 位置を要確認' : ' · Confirm the location';
   }
-  let regionLabel = label ?? result.regionName;
+  const sea = result.seaReference;
+  const seaName = sea?.candidates.find(candidate => candidate.code === sea.seaCode)?.name;
+  let regionLabel = label ?? seaName ?? result.regionName;
   const area = territorialTopology?.administration;
   if (!label && area) {
     if (territorialTopology.status === 'inside') {

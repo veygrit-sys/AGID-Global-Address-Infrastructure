@@ -163,6 +163,7 @@ This policy is implemented in `src/lib/addressCoveragePolicy.ts` and surfaced th
 AGID uses open-source data as evidence layers:
 
 - Map rendering: MapLibre GL, OpenFreeMap/OpenStreetMap-compatible tiles, PMTiles-ready paths.
+- At sea, the map and CLI display [a 10-character position and a 6-character sea code](docs/global-marine-areas.md#marine-references), for example `0GRP5EKET3 / 1S0001` in the North Sea. A position can stand alone when no water body has been selected.
 - Marine names: the [offline catalogue of global marine areas](docs/global-marine-areas.md) covers named bays, straits and other waters. The [world marine registry](data/marine-registry/) provides offline name and alias search across 153,453 records and six-character sea codes for 29 mapped areas.
 - Geometry and analysis: Turf, OpenLayers, generated GeoJSON, optional GDAL/QGIS/PostGIS review paths.
 - Geocoding and place labels: OSM/Nominatim-style data, Photon-compatible search, Overpass, OpenFreeMap/Overture-ready building and public map-feature label candidates.

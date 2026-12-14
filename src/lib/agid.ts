@@ -14,10 +14,12 @@ import { globalInlandWaterSource, globalIslandSource, isGlobalInlandWater, legac
  * Global, CORDIC-rotated, Polar-ready, 12-character format.
  */
 
+import { parseSeaFields, seaCodeCandidates, seaReference, selectSeaCode, type SeaReference } from './seaReference';
+export type { SeaReference } from './seaReference';
 import namedSeaPrefixes from '../data/namedSeaPrefixes.json';
 import marineRoutingParents from '../data/marineRoutingParents.json';
 import { isPhysicalOceanInterior, physicalOceanInteriorSource } from './physicalOceanInterior';
-import { globalMarineLabelRegistryEntries, matchGlobalMarineLabel, type GlobalMarineLabel } from './globalMarineLabels';
+import { globalMarineLabelRegistryEntries, inMarineLabelHole, matchGlobalMarineLabel, type GlobalMarineLabel } from './globalMarineLabels';
 import { COUNTRIES } from '../constants/countries';
 import { combineWasmU32Pair, getAgidWasmCore } from './agidWasm';
 import { issuanceLongitude, quantizeAgidCell } from './agidProjection';
@@ -277,6 +279,7 @@ export interface AGIDResult {
   prefix: string; // The 2-char alphanumeric prefix
   regionCode: string; // Internal country/territory code, including non-ISO disputed regions.
   hash: string; // 10-char hash
+  seaReference?: SeaReference; // Public marine notation, independent of the legacy storage key
   isSea: boolean;
   gridSize: number;
   regionName: string;
@@ -353,13 +356,15 @@ export function encodeAGID(lat: number, lon: number): AGIDResult {
   const hilbert = encodeHilbert(K, qx, qy);
   const packedValue = packAGID(face, hilbert);
   const hash = encodeBase32(packedValue, 10);
+  const marine = marineReferenceForCell(region, lat, normLon, hash, face, qx, qy);
 
   return {
     id: prefix + hash,
     prefix,
     regionCode,
     hash,
-    isSea: region.isSea,
+    ...(marine && { seaReference: marine }),
+    isSea: region.isSea || Boolean(marine),
     gridSize: 4.4, // ~4.4m average resolution (2^21 divisions per face)
     regionName: region.name,
     regionPolygon: region.polygon,
@@ -387,6 +392,45 @@ export function encodeAGID16(lat: number, lon: number): AGIDResult {
   const result = encodeAGID(lat, lon);
   result.id = wrapCanonicalAGID(result.id);
   return result;
+}
+
+function isMarinePoint(region: RegionInfo, lat: number, lon: number) {
+  if (region.coastalUncertainty || region.landBorder || region.island || region.mapUnitMatch
+      || region.administrativeMatch || region.prefix === 'INLAND_WATER'
+      || region.waterMatch?.source === globalInlandWaterSource.source) return false;
+  // A coarse country rectangle can extend offshore. Only independent physical
+  // ocean evidence may override it for display, never the area label itself.
+  if (!region.isSea && !(knownLandHints.has(region.prefix) && isPhysicalOceanInterior(lat, lon)
+      && seaCodeCandidates(lat, lon).length)) return false;
+  if (isGlobalInlandWater(lat, lon) || inMarineLabelHole(lat, lon)) return false;
+  return !matchGlobalLandform(lat, lon);
+}
+
+function marineReferenceForCell(region: RegionInfo, lat: number, lon: number, hash: string,
+                                 face: number, qx: number, qy: number) {
+  if (!isMarinePoint(region, lat, lon)) return;
+  // A receiver knows the cell, not the pin. Test both before attaching a name.
+  const center = getFromQuantized(face, qx + 0.5, qy + 0.5);
+  if (!isMarinePoint(getRegionInfo(center.lat, center.lon), center.lat, center.lon)) return;
+  const atCenter = seaCodeCandidates(center.lat, center.lon);
+  const atPin = seaCodeCandidates(lat, lon);
+  const candidates = atCenter.filter(area => atPin.some(pin => pin.code === area.code));
+  return seaReference(hash, candidates);
+}
+
+/** Read an explicitly separated pair or a marine position alone. Never guess a missing slash. */
+export function decodeSeaReference(input: unknown): AGIDResult | null {
+  const fields = parseSeaFields(input);
+  if (!fields) return null;
+  const { face, h } = unpackAGID(fields.packed);
+  const { x, y } = decodeHilbert(K, h);
+  const center = getFromQuantized(face, x + 0.5, y + 0.5);
+  const result = encodeAGID(center.lat, center.lon);
+  if (!result.seaReference || result.hash !== fields.position) return null;
+  const selected = selectSeaCode(result.seaReference, fields.seaCode);
+  if (!selected) return null;
+  // Preserve the ordinary map storage key. A centre is never an observed pin.
+  return { ...result, seaReference: selected, coordinateSource: 'cell' };
 }
 
 /**
@@ -450,7 +494,12 @@ export function decodeAGID(id: string): {
   bounds: AGIDResult['bounds'];
 } | null {
   const code = parseAGIDCode(id);
-  if (!code) return null;
+  if (!code) {
+    const sea = decodeSeaReference(id);
+    if (!sea) return null;
+    const { lat, lon, face, qx, qy, bounds } = sea;
+    return { lat, lon, face, qx, qy, bounds, isSea: true, prefix: '' };
+  }
   const prefix = code.legacyId.slice(0, 2);
 
   try {

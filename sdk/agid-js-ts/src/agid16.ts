@@ -1,6 +1,7 @@
 import {
   AGID_BASE32_ALPHABET,
   AGID_FORMAT_PATTERN,
+  AGID_HASH_LENGTH,
   AGID_TOTAL_LENGTH,
   isAgidPackedValueInRange,
 } from './agidContract.js';
@@ -49,13 +50,22 @@ export function parseAGIDCode(value: unknown): { canonical: string; legacyId: st
     id = id.slice(0, AGID_TOTAL_LENGTH);
   }
   if (!AGID_FORMAT_PATTERN.test(id)) return null;
+  const packed = parseAGIDPosition(id.slice(2));
+  return packed === null ? null : { canonical, legacyId: id, packed };
+}
+
+/** Read the uppercase position field shared by legacy IDs and marine references. */
+export function parseAGIDPosition(position: string): bigint | null {
+  if (position.length !== AGID_HASH_LENGTH) return null;
   // A 10-character payload holds at most 50 bits, exactly representable as a JS number.
   let packedNumber = 0;
-  for (let index = 2; index < id.length; index++) {
-    packedNumber = packedNumber * 32 + AGID_BASE32_ALPHABET.indexOf(id[index]);
+  for (let index = 0; index < position.length; index++) {
+    const digit = AGID_BASE32_ALPHABET.indexOf(position[index]);
+    if (digit < 0) return null;
+    packedNumber = packedNumber * 32 + digit;
   }
   const packed = BigInt(packedNumber);
-  return isAgidPackedValueInRange(packed) ? { canonical, legacyId: id, packed } : null;
+  return isAgidPackedValueInRange(packed) ? packed : null;
 }
 
 /** Validate either format and preserve its width in uppercase, ungrouped form. */

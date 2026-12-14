@@ -4,6 +4,7 @@ import { europeOceanSource } from './europeOverview';
 import { needsBorderConfirmation } from './indiaChinaLandBorders';
 import { getAddressFormat, type AddressFormat } from '../data/address_formats';
 import { encodeAGID, normalizeAGIDCode, type AGIDResult } from './agid';
+import { looksLikeSeaReference } from './seaReference';
 import { decodeAgidToResult, looksLikeAGID16 } from './agidSelection';
 import {
   AGID_ADDRESS_INTELLIGENCE_ENGINE_VERSION,
@@ -346,7 +347,7 @@ export async function resolveAgidLocal(input: AgidLocalResolverInput): Promise<A
     // Preserve the resolver's existing NFKC normalization for 12-character inputs.
     const idInput = rawAgid.length === 12 && query.length === 12 ? query : rawAgid;
     const normalizedAgid = normalizeAGIDCode(idInput);
-    if (normalizedAgid || isValidAGIDFormat(idInput) || looksLikeAGID16(query)) {
+    if (normalizedAgid || isValidAGIDFormat(idInput) || looksLikeAGID16(query) || looksLikeSeaReference(rawAgid)) {
       inputKind = 'agid';
       agidId = normalizedAgid || idInput;
       audit.push({ step: 'detect-input', status: 'ok', message: 'Detected AGID code.' });

@@ -1,9 +1,11 @@
-import { decodeAGID, encodeAGID, getCellPolygon, normalizeAGIDCode, type AGIDResult } from './agid';
+import { decodeAGID, decodeSeaReference, encodeAGID, getCellPolygon, normalizeAGIDCode, type AGIDResult } from './agid';
+import { selectSeaCode } from './seaReference';
 import { AGID_TOTAL_LENGTH } from './agidContract';
 import { assessAgidGeography, confirmedGeographicCountry, type AgidGeographyInput } from './geographicAssessment';
 
 type AgidLike = {
   id?: string;
+  seaReference?: { text: string };
   lat?: number;
   lon?: number;
   coordinateSource?: AGIDResult['coordinateSource'];
@@ -18,7 +20,9 @@ export function getAgidCoordinates(agid: AgidLike | null | undefined): { lat: nu
     return { lat, lon };
   }
   if (agid.id) {
-    const decoded = decodeAGID(agid.id);
+    const marine = agid.seaReference && decodeSeaReference(agid.seaReference.text);
+    const decoded = marine && normalizeAGIDCode(agid.id)?.slice(2, AGID_TOTAL_LENGTH) === marine.hash
+      ? marine : decodeAGID(agid.id);
     if (decoded) {
       return { lat: decoded.lat, lon: decoded.lon };
     }
@@ -50,6 +54,13 @@ export function confirmedSelectionCountry(result: AGIDResult): string {
 
 export function restoreAgidSelection(saved: AgidLike): AGIDResult | null {
   const cell = saved.id ? decodeAgidToResult(saved.id) : null;
+  const marine = saved.seaReference ? decodeSeaReference(saved.seaReference.text) : null;
+  if (cell && marine && marine.hash === cell.hash) {
+    cell.seaReference = marine.seaReference;
+    cell.lat = marine.lat;
+    cell.lon = marine.lon;
+    cell.isSea = true;
+  }
   const coordinates = getAgidCoordinates({ lat: saved.lat, lon: saved.lon });
   if (!coordinates || saved.coordinateSource === 'cell') return cell;
   const { lat, lon } = coordinates;
@@ -57,6 +68,9 @@ export function restoreAgidSelection(saved: AgidLike): AGIDResult | null {
   if (cell && !saved.coordinateSource && cell.lat === lat && cell.lon === lon) return cell;
   const pin = encodeAGID(lat, lon);
   if (cell && cell.hash !== pin.hash) return cell;
+  if (pin.seaReference && cell?.seaReference && saved.seaReference) {
+    pin.seaReference = selectSeaCode(pin.seaReference, cell.seaReference.seaCode) ?? pin.seaReference;
+  }
   const accuracy = saved.accuracyMeters;
   return {
     ...pin, ...(cell && { id: cell.id, hash: cell.hash, prefix: cell.prefix }),
@@ -74,19 +88,22 @@ export function looksLikeAGID16(query: string): boolean {
 }
 
 export function decodeAgidToResult(agidId: string): AGIDResult | null {
-  const decoded = decodeAGID(agidId);
-  if (!decoded) return null;
   const normalizedId = normalizeAGIDCode(agidId);
-  if (!normalizedId) return null;
-  const approximate = encodeAGID(decoded.lat, decoded.lon);
+  const marine = normalizedId ? null : decodeSeaReference(agidId);
+  const decoded = marine ?? (normalizedId ? decodeAGID(normalizedId) : null);
+  if (!decoded) return null;
+  const approximate = marine ?? encodeAGID(decoded.lat, decoded.lon);
   // These properties describe an observed point. An issued cell does not preserve that pin.
   delete approximate.island;
   delete approximate.mapUnitMatch;
   delete approximate.waterMatch;
   delete approximate.administrativeMatch;
   delete approximate.landBorder;
+  if (!normalizedId) return approximate;
   const prefix = normalizedId.slice(0, 2);
   const hash = normalizedId.slice(2, AGID_TOTAL_LENGTH);
+  // A legacy representative on an edge may re-encode into the adjacent cell.
+  if (hash !== approximate.hash) delete approximate.seaReference;
   return {
     ...approximate,
     coordinateSource: 'cell',

@@ -6,6 +6,8 @@ import { AgidGeographySummary } from './AgidGeographySummary';
 import { useAgidGridLayer } from '../hooks/useAgidGridLayer';
 import { useMapLibreLayerSync } from '../hooks/useMapLibreLayerSync';
 import { encodeAGID, type AGIDResult } from '../lib/agid';
+import { displayAGID, looksLikeSeaReference } from '../lib/seaReference';
+import { SeaCodeField } from './SeaCodeField';
 import { decodeAgidToResult, looksLikeAGID16 } from '../lib/agidSelection';
 import { installJapaneseIslandMapStyle } from '../lib/japaneseIslandMapStyle';
 import { islandSearchLabel } from '../lib/islandSearchDisplay';
@@ -119,6 +121,7 @@ export function OpenSourceHeroMap({ locale }: OpenSourceHeroMapProps) {
   const [searchMessage, setSearchMessage] = React.useState('');
   const [copyMessage, setCopyMessage] = React.useState('');
   const copy = mapCopy[locale];
+  const selectedId = displayAGID(selectedResult);
   const isMapReady = isLoaded && !loadFailed;
   const ensureSourceAndLayer = useMapLibreLayerSync(mapRef, OPENFREEMAP_STYLES.bright);
   const updateGrid = useAgidGridLayer({
@@ -271,10 +274,10 @@ export function OpenSourceHeroMap({ locale }: OpenSourceHeroMapProps) {
     if (decoded) {
       setIsSearching(false);
       const input = { kind: 'cell', id: decoded.id } as const;
-      selectLocation({ result: decoded, input, assessment: assessAgidGeography(input) }, decoded.id);
+      selectLocation({ result: decoded, input, assessment: assessAgidGeography(input) }, displayAGID(decoded));
       return;
     }
-    if (looksLikeAGID16(query)) {
+    if (looksLikeAGID16(query) || looksLikeSeaReference(query)) {
       setIsSearching(false);
       setSearchResults([]);
       setSearchMessage(copy.invalidAgid);
@@ -309,13 +312,13 @@ export function OpenSourceHeroMap({ locale }: OpenSourceHeroMapProps) {
   const copySelectedId = React.useCallback(async () => {
     if (copyAnnouncementTimerRef.current) clearTimeout(copyAnnouncementTimerRef.current);
     try {
-      await navigator.clipboard.writeText(selectedResult.id);
+      await navigator.clipboard.writeText(selectedId);
       setCopyMessage(copy.copied);
     } catch {
       setCopyMessage(copy.copyFailed);
     }
     copyAnnouncementTimerRef.current = setTimeout(() => setCopyMessage(''), 2000);
-  }, [copy.copied, copy.copyFailed, selectedResult.id]);
+  }, [copy.copied, copy.copyFailed, selectedId]);
 
   const moveToCurrentLocation = React.useCallback(() => {
     if (!mapRef.current || !navigator.geolocation) return;
@@ -480,12 +483,21 @@ export function OpenSourceHeroMap({ locale }: OpenSourceHeroMapProps) {
           type="button"
           onClick={copySelectedId}
           disabled={!isMapReady}
-          className="mt-1 block max-w-full truncate font-mono text-[13px] font-black tracking-[0.08em] text-slate-950 hover:text-blue-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600"
-          aria-label={`${copy.copyId}: ${selectedResult.id}`}
+          className="mt-1 block max-w-full text-left font-mono text-[13px] font-black tracking-[0.08em] text-slate-950 hover:text-blue-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600"
+          aria-label={`${copy.copyId}: ${selectedId}`}
           title={copy.copyId}
         >
-          {selectedResult.id}
+          {selectedId}
         </button>
+        {selectedResult.seaReference && (
+          <SeaCodeField
+            locale={locale}
+            reference={selectedResult.seaReference}
+            onChange={seaReference => setSelection(prev => ({
+              ...prev, result: { ...prev.result, seaReference },
+            }))}
+          />
+        )}
         <AgidGeographySummary assessment={assessment} input={input} locale={locale} manualPin={selectedResult} />
         <p role="status" aria-live="polite" aria-atomic="true" className="pointer-events-none absolute left-0 top-full mt-1 whitespace-nowrap bg-slate-950 px-3 py-2 text-[11px] font-bold text-white empty:hidden">
           {copyMessage}

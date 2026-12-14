@@ -18,6 +18,7 @@ import { QRCodeCanvas } from 'qrcode.react';
 import React from 'react';
 import { TranslationKey } from '../constants/translations';
 import { formatRegisteredAddressLocationDisplay } from '../lib/registeredAddressQr';
+import { displayAGID } from '../lib/seaReference';
 import { cn } from '../lib/utils';
 
 interface SavedLocationsProps {
@@ -208,6 +209,7 @@ export const SavedLocations: React.FC<SavedLocationsProps> = ({
                     savedAgids
                       .filter(saved =>
                         saved.id.toLowerCase().includes(savedSearch.toLowerCase()) ||
+                        displayAGID(saved).toLowerCase().includes(savedSearch.toLowerCase()) ||
                         (saved.address && saved.address.toLowerCase().includes(savedSearch.toLowerCase()))
                       )
                       .map((saved) => (
@@ -217,12 +219,18 @@ export const SavedLocations: React.FC<SavedLocationsProps> = ({
                         >
                         <div className="flex justify-between items-start mb-2">
                           <div className="flex items-baseline gap-1">
-                            <span className="text-xl font-black text-blue-600 font-mono">{saved.id.slice(0, 2)}</span>
-                            <span className="text-xl font-bold text-slate-700 font-mono">{saved.id.slice(2)}</span>
+                            {saved.seaReference ? (
+                              <span className="font-mono text-base font-bold text-slate-900">{displayAGID(saved)}</span>
+                            ) : (
+                              <>
+                                <span className="text-xl font-black text-blue-600 font-mono">{saved.id.slice(0, 2)}</span>
+                                <span className="text-xl font-bold text-slate-700 font-mono">{saved.id.slice(2)}</span>
+                              </>
+                            )}
                           </div>
                           <div className="flex items-center gap-1">
                             <button
-                              onClick={() => copyToClipboard(saved.id, 'saved-list-' + saved.id)}
+                              onClick={() => copyToClipboard(displayAGID(saved), 'saved-list-' + saved.id)}
                               className="p-2 hover:bg-white rounded-xl text-slate-400 hover:text-blue-600 transition-all shadow-sm"
                               title="Copy AGID"
                             >
@@ -295,6 +303,7 @@ export const SavedLocations: React.FC<SavedLocationsProps> = ({
                     savedQrs
                       .filter(q =>
                         q.id.toLowerCase().includes(savedSearch.toLowerCase()) ||
+                        displayAGID(q).toLowerCase().includes(savedSearch.toLowerCase()) ||
                         (q.address && q.address.toLowerCase().includes(savedSearch.toLowerCase())) ||
                         (q.regionName && q.regionName.toLowerCase().includes(savedSearch.toLowerCase()))
                       )
@@ -305,7 +314,7 @@ export const SavedLocations: React.FC<SavedLocationsProps> = ({
                         >
                           <div className="flex justify-between items-start mb-3">
                             <div className="flex flex-col">
-                              <span className="text-lg font-black text-purple-600 font-mono tracking-wider">{q.id}</span>
+                              <span className="text-lg font-black text-purple-600 font-mono tracking-wider">{displayAGID(q)}</span>
                               <span className="text-[9px] font-bold text-slate-400 uppercase">{q.regionName}</span>
                             </div>
                             <button

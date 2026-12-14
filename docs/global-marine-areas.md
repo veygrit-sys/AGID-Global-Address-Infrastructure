@@ -32,6 +32,34 @@ python3 scripts/build-physical-ocean-mask.py /path/to/natural-earth/10m_physical
 npm run verify:agid16
 ```
 
-## Six-character sea codes
+## Marine references
+
+The reference map and CLI use **10 position characters / 6 sea-code characters**.
+At 57° N, 3° E the display reads `0GRP5EKET3 / 1S0001`.
+
+| Field | Example | Meaning |
+| --- | --- | --- |
+| Position | `0GRP5EKET3` | Existing ten-character AGID Base32 field, with unchanged cell geometry |
+| Separator | `/` | Required between fields, with optional ASCII spaces |
+| Sea code | `1S0001` | Hemisphere and ocean (1), feature type (1), serial (4) |
+
+In the full map, open **Sea codes** in the layers menu to look up a water body by name or code. Selecting an entry locates its GeoNames representative point. A sea code on its own does not identify a specific grid cell.
+
+The marine form omits the regional prefix, version character and checksum. Input is case-insensitive ASCII. Keep the slash to distinguish it from a checked AGID16. A valid-looking substitution can move a point within the same water body without detection. Confirm a critical location independently.
+
+The map checks the pin and the decoded cell centre against its local water and land evidence. It excludes known inland waters and island holes. A coarse country hint can be overridden only with physical ocean evidence and an issued area match. The candidate list contains distinct codes whose areas cover both points. A unique match is shown automatically. For overlaps, select by code, even if several names coincide. The position alone is valid for marine cells and stays visible until a match is selected. A supplied code must match a candidate at the cell centre. Selecting a different area leaves the position unchanged.
+
+`encodeAGID` and `encodeAGID16` retain their storage keys. Use `result.seaReference?.text ?? result.id` for display. `decodeSeaReference` returns the cell centre, position, selected code (possibly null) and candidates. The bare 12- and 16-character readers retain their original validation rules.
+
+### Runtime data
+
+The [build script](../scripts/build-sea-code-areas.py) joins the issued list to 28 Natural Earth v5.1.2 marine label features and the Celtic Sea polygon from SeaVoX v19 (MRGID 24208). It checks the Natural Earth input digest and reuses the packaged SeaVoX rings. These approximate display areas may differ from the IHO v3 areas in the separate download, especially at coasts and shared edges. They do not establish jurisdiction or navigable water.
+
+```sh
+python3 scripts/build-sea-code-areas.py
+npm run verify:agid16
+```
+
+### Six-character sea codes
 
 The [world marine registry](../data/marine-registry/) provides a separately downloadable name index and boundary database. Its six-character codes identify named water bodies. An AGID identifies a grid cell. The December 2026 registry contains 153,453 GeoNames records and 29 issued codes with indexed boundaries. Searching by coordinates returns every registered boundary covering the point, including shared edges. [Browse the issued codes](../data/marine-registry/issued_codes_20261213.csv).
