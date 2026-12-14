@@ -1,6 +1,7 @@
 import type maplibregl from 'maplibre-gl';
 import React from 'react';
 
+import { displayAGID } from '../lib/seaReference';
 import { type AGIDResult } from '../lib/agid';
 import {
 W3W_STYLE_GRID_MIN_ZOOM,
@@ -160,7 +161,7 @@ export function useAgidGridLayer({
       const selectionPointData: any = (showHighlight && selectedResult) ? {
         type: 'Feature',
         geometry: { type: 'Point', coordinates: [selectedResult.lon, selectedResult.lat] },
-        properties: { title: `AGID ${selectedResult.id}` },
+        properties: { title: `AGID ${displayAGID(selectedResult)}` },
       } : { type: 'FeatureCollection', features: [] };
 
       ensureSourceAndLayer('selection-point-glow', 'circle', selectionPointData, {

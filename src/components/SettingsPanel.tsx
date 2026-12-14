@@ -39,6 +39,7 @@ APP_LANGUAGES,
 groupLanguageOptions,
 } from '../lib/languageSettings';
 import type { LanguageOption } from '../lib/languageSettings';
+import { displayAGID } from '../lib/seaReference';
 import { AGID_MAP_ENGINES } from '../lib/mapEngine';
 import { cn } from '../lib/utils';
 import { ExportData,ExportService } from '../services/ExportService';
@@ -677,12 +678,12 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                             type="text"
                             value={homeAgid}
                             onChange={(e) => setHomeAgid(e.target.value.toUpperCase())}
-                            placeholder="Enter AGID (e.g. JP12345678)"
+                            placeholder="JP05AV8TJGHD or 0GRP5EKET3 / 1S0001"
                             className="flex-1 bg-white border border-blue-200 rounded-xl px-4 py-3 text-sm font-black font-mono focus:outline-none focus:ring-4 focus:ring-blue-500/10 transition-all"
                           />
                           <button
                             onClick={() => {
-                              if (clickedAgid) setHomeAgid(clickedAgid.id);
+                              if (clickedAgid) setHomeAgid(displayAGID(clickedAgid));
                             }}
                             className="px-4 py-3 bg-blue-600 text-white rounded-xl font-black text-[10px] uppercase tracking-widest shadow-lg shadow-blue-900/20 active:scale-95 transition-all"
                           >

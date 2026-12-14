@@ -26,6 +26,8 @@ import { assessAddressDisplayQuality,formatAddressDisplayText,shouldPreserveAddr
 import { collectOpenSourceAddressEvidenceSources } from '../lib/addressEvidence';
 import { AddressRenderer,createCanonicalAddress } from '../lib/addressRendering';
 import { COUNTRY_LANGUAGES,generateInternationalShippingLabel,LANGUAGES } from '../lib/addressUtils';
+import { displayAGID } from '../lib/seaReference';
+import { SeaCodeField } from './SeaCodeField';
 import type { AGIDResult } from '../lib/agid';
 import {
 TERRITORY_CLAIM_DISPLAY_POLICIES,
@@ -435,6 +437,7 @@ export const GridDetailPanel: React.FC<GridDetailPanelProps> = ({
   }, [clickedAgid, clickedAddressTab, domesticAddressTab, internationalEnglishTab, setClickedAddressTab]);
 
   if (!clickedAgid) return null;
+  const selectedId = displayAGID(clickedAgid);
 
   const getAddressDisplay = () => {
     return getAddressDisplayForTab(clickedAddressTab);
@@ -443,7 +446,7 @@ export const GridDetailPanel: React.FC<GridDetailPanelProps> = ({
   const getFallbackAddressDisplay = () =>
     clickedAddressMap[clickedAddressTab] ||
     clickedAddress ||
-    clickedAgid?.id ||
+    selectedId ||
     "Address unavailable";
 
   const safeAddressDisplay = () => {
@@ -540,18 +543,21 @@ export const GridDetailPanel: React.FC<GridDetailPanelProps> = ({
                     onClick={async () => {
                        if (copyAnnouncementTimer.current) clearTimeout(copyAnnouncementTimer.current);
                        try {
-                         await navigator.clipboard.writeText(clickedAgid.id);
+                         await navigator.clipboard.writeText(selectedId);
                          setCopied('agid');
                        } catch {
                          setCopied('agid-error');
                        }
                        copyAnnouncementTimer.current = setTimeout(() => setCopied(null), 2000);
                     }}
-                    className="min-w-0 truncate rounded-lg px-1 py-0.5 text-left font-mono text-lg font-black tracking-widest text-slate-900 transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400 active:scale-[0.99]"
+                    className={cn(
+                      "min-w-0 rounded-lg px-1 py-0.5 text-left font-mono font-black text-slate-900 transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400 active:scale-[0.99]",
+                      clickedAgid.seaReference ? "text-sm tracking-wide sm:text-base" : "truncate text-lg tracking-widest",
+                    )}
                     title="クリックしてAGIDをコピー"
-                    aria-label={'AGID ' + clickedAgid.id + ' をコピー'}
+                    aria-label={'AGID ' + selectedId + ' をコピー'}
                   >
-                    <span>{clickedAgid.id}</span>
+                    <span>{selectedId}</span>
                   </motion.button>
                   <div role="status" aria-live="polite" aria-atomic="true" className="pointer-events-none absolute left-0 top-full z-20 mt-1">
                     {(copied === 'agid' || copied === 'agid-error') && (
@@ -582,6 +588,13 @@ export const GridDetailPanel: React.FC<GridDetailPanelProps> = ({
                 </div>
                </div>
 
+               {clickedAgid.seaReference && (
+                 <SeaCodeField
+                   locale={appLanguage}
+                   reference={clickedAgid.seaReference}
+                   onChange={seaReference => setClickedAgid({ ...clickedAgid, seaReference })}
+                 />
+               )}
                {geography && <AgidGeographySummary assessment={geography} input={geographyInput} locale={appLanguage} manualPin={clickedAgid} />}
                <motion.div
                 key="expanded-content"
@@ -591,7 +604,7 @@ export const GridDetailPanel: React.FC<GridDetailPanelProps> = ({
                 className="space-y-2"
                >
                  {/* Territory Info */}
-                 {!island && !geography?.territorialTopology?.administration && clickedAgid.isSea && clickedAgid.regionName && (
+                 {!island && !geography?.territorialTopology?.administration && !clickedAgid.seaReference?.candidates.length && clickedAgid.isSea && clickedAgid.regionName && (
                     <div className="flex items-center gap-2 px-2 py-1 bg-blue-500/10 border border-blue-500/20 rounded-full w-fit">
                       <Waves className="w-2.5 h-2.5 text-blue-700" />
                       <span className="text-[9px] font-black text-blue-800">{clickedAgid.marineArea ? `${clickedAgid.marineArea.name} · ${clickedAgid.regionName}` : clickedAgid.regionName}</span>
@@ -700,7 +713,7 @@ export const GridDetailPanel: React.FC<GridDetailPanelProps> = ({
                         <button
                           onClick={() => {
                             const { lat, lon: lng } = clickedAgid;
-                            const name = (!holdMapAddress && clickedAddress) || clickedAgid.id;
+                            const name = (!holdMapAddress && clickedAddress) || selectedId;
                             setDestination({ lat, lng, name });
                             setDestinationQuery(name);
                             setIsRoutePlanning(true);
@@ -731,7 +744,7 @@ export const GridDetailPanel: React.FC<GridDetailPanelProps> = ({
                       className="flex items-center gap-3 py-2"
                      >
                         <div className="shrink-0 bg-white">
-                         <QRCodeCanvas value={clickedAgid.id} size={120} level="H" includeMargin={true} id="agid-qr-canvas" />
+                         <QRCodeCanvas value={selectedId} size={480} style={{ width: 120, height: 120 }} level="H" includeMargin={true} id="agid-qr-canvas" />
                         </div>
                         <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
                           <span className="text-xs font-semibold text-slate-700">AGID QR</span>

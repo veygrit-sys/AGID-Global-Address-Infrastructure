@@ -2,10 +2,10 @@ import { AlertOctagon,Globe,ShieldCheck } from 'lucide-react';
 
 export const RESOURCE_CATEGORIES = [
   {
-    title: "1. AGID Prefix System (Regularity)",
+    title: "1. AGID formats",
     items: [
       { name: "Land: [Alpha-2]", desc: "2-char Country Code (ISO 3166-1)", features: "JP, US, FR, etc." },
-      { name: "Sea: [IHO-Code]", desc: "4-char IHO S-23 Sea Area Code", features: "NPAC, NATL, MEDT, SJPN, etc." },
+      { name: "Sea", desc: "10-character position / 6-character sea code", features: "0GRP5EKET3 / 1S0001" },
       { name: "Fallback: [Continent]", desc: "2-char Continent Code for Land", features: "AS, EU, NA, AF, etc." }
     ]
   },
@@ -13,7 +13,7 @@ export const RESOURCE_CATEGORIES = [
     title: "2. Hash Calculation (Deterministic)",
     items: [
       { name: "Aligned Grid", desc: "High-precision AGID grid overlay", features: "O(1) calculation" },
-      { name: "Base32 Encoding", desc: "Human-readable hash (excluding I, L, O, 0, 1)", features: "8-10 chars" }
+      { name: "Base32 Encoding", desc: "Position alphabet excludes I, L, O and U", features: "10 chars" }
     ]
   },
   {

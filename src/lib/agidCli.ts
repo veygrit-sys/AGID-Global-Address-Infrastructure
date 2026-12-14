@@ -1,6 +1,7 @@
 import { frontiersForRegion } from './europeFrontierAtlas';
+import { displayAGID } from './seaReference';
 import { selectedGeographyInput } from './agidSelection';
-import { decodeAGID, encodeAGID, encodeAGID16, getCellPolygon, normalizeAGIDCode, type AGIDResult } from './agid';
+import { decodeAGID, decodeSeaReference, encodeAGID, encodeAGID16, getCellPolygon, normalizeAGIDCode, type AGIDResult } from './agid';
 import { territorialTopologyRows } from './territorialTopologyDisplay';
 import { islandDisplayRows } from './islandDisplay';
 import { assessAgidGeography, assessAgidGeographyWithFrontiers, type AgidGeographicAssessment, type AgidGeographyInput } from './geographicAssessment';
@@ -48,7 +49,7 @@ const HELP_TEXT = `AGID CLI ${AGID_CLI_VERSION}
 
 Usage:
   agid encode --lat <lat> --lon <lon> [--id-length 12|16] [--json]
-  agid decode <AGID> [--json]
+  agid decode <AGID|position/seaCode> [--json]
   agid geography (--lat <lat> --lon <lon> [--accuracy-meters <m>] | <AGID> | --borders-of <code>) [--json]
   agid validate <AGID> [--json]
   agid resolve <AGID|AGID-S|lat,lon|address text> [--country <code>] [--language <tab>] [--json]
@@ -75,6 +76,7 @@ Privacy:
 Examples:
   agid encode --lat 35.681236 --lon 139.767125
   agid decode JP01R1A0ZTR4 --json
+  agid decode '0GRP5EKET3 / 1S0001' --json
   agid resolve "35.681236,139.767125" --country JP --json
   agid batch encode --file sample.jsonl --input-format jsonl --id-length 16 --json
   agid conformance --suite resolver --case resolver-local-agid-to-cell-v1 --json
@@ -232,6 +234,7 @@ function agidSummary(result: AGIDResult, footprint?: AgidGeographicAssessment) {
     ...(territorialTopology && { territorialTopology }),
     id: result.id,
     prefix: result.prefix,
+    ...(result.seaReference && { seaReference: result.seaReference }),
     regionCode: result.regionCode,
     regionName: result.regionName,
     ...(result.marineArea && !geography.landBorder && { marineArea: result.marineArea }),
@@ -257,17 +260,20 @@ function agidSummary(result: AGIDResult, footprint?: AgidGeographicAssessment) {
 }
 
 function decodeSummary(input: string) {
-  const normalized = normalizeAGIDCode(input);
+  const wire = normalizeAGIDCode(input);
+  const marine = wire ? null : decodeSeaReference(input);
+  const normalized = wire ?? marine?.seaReference?.text;
   if (!normalized) return null;
-  const decoded = decodeAGID(normalized);
+  const decoded = marine ?? decodeAGID(normalized);
   if (!decoded) return null;
-  const region = encodeAGID(decoded.lat, decoded.lon);
+  const region = marine ?? encodeAGID(decoded.lat, decoded.lon);
   const geography = assessAgidGeography({ kind: 'cell', id: normalized });
   const { territorialTopology } = geography;
   return {
     ...(territorialTopology && { territorialTopology }),
     id: normalized,
-    prefix: decoded.prefix,
+    prefix: marine ? undefined : decoded.prefix,
+    ...(marine && { seaReference: marine.seaReference }),
     regionCode: region.regionCode,
     regionName: region.regionName,
     ...(region.marineArea && !geography.landBorder && { marineArea: region.marineArea }),
@@ -304,6 +310,7 @@ function geoJsonFeature(summary: ReturnType<typeof decodeSummary> | ReturnType<t
       agid: summary.id,
       ...(territorialTopology && { territorialTopology }),
       prefix: summary.prefix,
+      ...(summary.seaReference && { seaReference: summary.seaReference }),
       regionCode: summary.regionCode,
       regionName: summary.regionName,
       ...(summary.marineArea && { marineArea: summary.marineArea }),
@@ -321,11 +328,19 @@ function topologyHuman(topology: AgidGeographicAssessment['territorialTopology']
   return topology ? territorialTopologyRows(topology, false, codes => codes.join(', '), island).map(([label, value]) => `${label}: ${value}`) : [];
 }
 
-function encodeHuman(summary: ReturnType<typeof agidSummary>) {
+function seaCodeLines(sea: NonNullable<AGIDResult['seaReference']>) {
+  if (!sea.candidates.length) return ['Sea code: no match'];
+  return sea.candidates.filter(entry => !sea.seaCode || entry.code === sea.seaCode)
+    .map(entry => `${sea.seaCode ? 'Sea' : 'Sea candidate'}: ${entry.name} (${entry.code})`);
+}
+
+function encodeHuman(summary: ReturnType<typeof agidSummary>, explicitWire: boolean) {
   return [
-    `AGID: ${summary.id}`,
-    `Issued ID prefix: ${summary.prefix}`,
-    `Regional lookup hint: ${summary.regionName} (${summary.regionCode})`,
+    `AGID: ${explicitWire ? summary.id : displayAGID(summary)}`,
+    ...(summary.seaReference && !explicitWire ? seaCodeLines(summary.seaReference) : [
+      `Issued ID prefix: ${summary.prefix}`,
+      `Regional lookup hint: ${summary.regionName} (${summary.regionCode})`,
+    ]),
     ...(summary.marineArea ? [`Marine area: ${summary.marineArea.name}`] : []),
     ...topologyHuman(summary.territorialTopology, summary.island),
     ...(summary.landBorder ? [`Administrative candidates for pin: ${summary.landBorder.codes.join(', ')}`] : []),
@@ -344,8 +359,10 @@ function decodeHuman(summary: NonNullable<ReturnType<typeof decodeSummary>>) {
     `Valid: yes`,
     ...(summary.marineArea ? [`Marine area at cell centre: ${summary.marineArea.name}`] : []),
     ...topologyHuman(summary.territorialTopology),
-    `Issued ID prefix: ${summary.prefix}`,
-    `${summary.landBorder ? 'Cell-centre lookup hint' : 'Regional lookup hint'}: ${summary.regionName} (${summary.regionCode})`,
+    ...(summary.prefix ? [`Issued ID prefix: ${summary.prefix}`] : []),
+    ...(summary.seaReference ? seaCodeLines(summary.seaReference) : [
+      `${summary.landBorder ? 'Cell-centre lookup hint' : 'Regional lookup hint'}: ${summary.regionName} (${summary.regionCode})`,
+    ]),
     ...(summary.landBorder ? [`Administrative candidates for cell: ${summary.landBorder.codes.join(', ')}`] : []),
     `Type: ${summary.type}`,
     `Center: ${summary.center.lat.toFixed(6)}, ${summary.center.lon.toFixed(6)}`,
@@ -357,9 +374,10 @@ function decodeHuman(summary: NonNullable<ReturnType<typeof decodeSummary>>) {
 
 function validationSummary(input: string) {
   const canonical = normalizeAGIDCode(input);
-  const normalized = canonical ?? normalizeAGIDInput(input);
-  const formatValid = Boolean(canonical || isValidAGIDFormat(input));
-  const decoded = canonical ? decodeAGID(canonical) : null;
+  const marine = canonical ? null : decodeSeaReference(input);
+  const normalized = canonical ?? marine?.seaReference?.text ?? normalizeAGIDInput(input);
+  const formatValid = Boolean(canonical || marine || isValidAGIDFormat(input));
+  const decoded = canonical ? decodeAGID(canonical) : marine;
   return {
     schemaVersion: AGID_CLI_SCHEMA_VERSION,
     cliVersion: AGID_CLI_VERSION,
@@ -369,7 +387,8 @@ function validationSummary(input: string) {
     valid: Boolean(decoded),
     formatValid,
     decodable: Boolean(decoded),
-    kind: isAgidSecureToken(input) ? 'agid-s' : 'agid',
+    kind: marine ? 'sea-reference' : isAgidSecureToken(input) ? 'agid-s' : 'agid',
+    ...(marine && { seaReference: marine.seaReference }),
     secureSummary: isAgidSecureToken(input) ? summarizeAgidSecureToken(input) : null,
   };
 }
@@ -430,7 +449,7 @@ function resolveHuman(summary: ReturnType<typeof resolveSafeSummary>) {
     `Input: ${summary.inputKind}`,
     `Mode: ${summary.mode}`,
   ];
-  if (summary.agid?.id) lines.push(`AGID: ${summary.agid.id}`);
+  if (summary.agid?.id) lines.push(`AGID: ${displayAGID(summary.agid)}`);
   if (summary.coordinates) {
     lines.push(`Coordinates: ${summary.coordinates.lat.toFixed(6)}, ${summary.coordinates.lon.toFixed(6)}`);
   }
@@ -759,7 +778,7 @@ async function handleEncode(parsed: ParsedArgs): Promise<AgidCliRunResult> {
   const format = outputFormat(parsed.flags);
   if (format === 'json') return ok(json(withCliSchema('encode', result), Boolean(parsed.flags.pretty)));
   if (format === 'geojson') return ok(json(geoJsonFeature(result), Boolean(parsed.flags.pretty)));
-  return ok(encodeHuman(result));
+  return ok(encodeHuman(result, parsed.flags['id-length'] !== undefined));
 }
 
 async function handleGeography(parsed: ParsedArgs, stdin?: string): Promise<AgidCliRunResult> {
@@ -885,7 +904,7 @@ async function handlePolygon(parsed: ParsedArgs, stdin?: string): Promise<AgidCl
   const format = outputFormat(parsed.flags);
   if (format === 'geojson' || format === 'json') return ok(json(feature, Boolean(parsed.flags.pretty)));
   return ok([
-    `AGID: ${summary.id}`,
+    `AGID: ${displayAGID(summary)}`,
     'Polygon:',
     ...feature!.geometry.coordinates[0].map(([lon, lat]) => `  ${lat.toFixed(6)}, ${lon.toFixed(6)}`),
     '',

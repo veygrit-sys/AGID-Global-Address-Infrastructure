@@ -73,22 +73,23 @@ function indexEdges(part: PolygonPart) {
   }
   return bands;
 }
-function inPart(entry: IndexedPart, lon: number, lat: number) {
+function inPart(entry: IndexedPart, lon: number, lat: number, holesOnly: boolean) {
   const { part } = entry;
   if (part.rings.length <= 64 && part.rings[0].length <= 512) {
-    if (!inRing(part.rings[0], lon, lat)) return false;
+    if (!holesOnly && !inRing(part.rings[0], lon, lat)) return false;
     for (let i = 1; i < part.rings.length; i++) {
-      if (inRing(part.rings[i], lon, lat)) return false;
+      if (inRing(part.rings[i], lon, lat)) return holesOnly;
     }
-    return true;
+    return !holesOnly;
   }
   entry.bands ??= indexEdges(part);
   let inside = false, onExterior = false;
   const [, south, , north] = part.bounds;
   for (const { a, b, hole } of entry.bands[latitudeBand(lat, south, north)]) {
+    if (holesOnly && !hole) continue;
     const hit = edgeHit(a, b, lon, lat);
     if (hit < 0) {
-      if (hole) return false;
+      if (hole) return holesOnly;
       onExterior = true;
     } else if (hit > 0) inside = !inside;
   }
@@ -99,7 +100,7 @@ const column = (lon: number) => Math.min(35, Math.floor((lon + 180) / 10));
 const row = (lat: number) => Math.min(17, Math.floor((lat + 90) / 10));
 
 /** Build a lookup for cartographic names. The caller decides whether the location is marine water. */
-export function createMarineLabelMatcher(areas: MarineArea[]) {
+export function createMarineLabelLookup(areas: MarineArea[]) {
   const buckets = new Map<number, IndexedPart[]>();
   const ordered = areas.map(area => ({ area, size: footprint(area) })).sort((a, b) =>
     a.size - b.size || (a.area.id < b.area.id ? -1 : a.area.id > b.area.id ? 1 : 0));
@@ -122,7 +123,7 @@ export function createMarineLabelMatcher(areas: MarineArea[]) {
       }
     }
   }
-  return (lat: number, longitude: number): GlobalMarineLabel | undefined => {
+  return function* (lat: number, longitude: number, holesOnly = false): Generator<GlobalMarineLabel, undefined> {
     if (!Number.isFinite(lat) || Math.abs(lat) > 90 || !Number.isFinite(longitude)) return;
     let lon = longitude % 360;
     if (lon >= 180) lon -= 360;
@@ -133,24 +134,43 @@ export function createMarineLabelMatcher(areas: MarineArea[]) {
       const [west, south, east, north] = entry.part.bounds;
       const x = lon === -180 && east === 180 && west > -180 ? 180 : lon;
       if (x < west || x > east || lat < south || lat > north) continue;
-      if (inPart(entry, x, lat)) return { ...entry.label };
+      if (inPart(entry, x, lat, holesOnly)) yield { ...entry.label };
     }
   };
 }
 
-let matcher: ReturnType<typeof createMarineLabelMatcher>;
+export function createMarineLabelMatcher(areas: MarineArea[]) {
+  const lookup = createMarineLabelLookup(areas);
+  return (lat: number, lon: number): GlobalMarineLabel | undefined => lookup(lat, lon).next().value;
+}
+
+function labelParts(area: typeof catalogue.areas[number]) {
+  return area.parts.map(({ bounds, ringRanges }) => ({
+    bounds,
+    rings: ringRanges.flatMap(([pack, start, end]) => marineRingPacks[pack].slice(start, end)),
+  }));
+}
+
+export function marineLabelParts(id: string) {
+  const area = catalogue.areas.find(entry => entry.id === id);
+  if (!area) throw new Error(`Missing marine label: ${id}`);
+  return labelParts(area);
+}
+
+let lookup: ReturnType<typeof createMarineLabelLookup>;
+function marineLabels() {
+  return lookup ??= createMarineLabelLookup(catalogue.areas.map(area => ({
+    ...area, parts: labelParts(area),
+  })));
+}
+
 export function matchGlobalMarineLabel(lat: number, lon: number) {
-  if (!matcher) {
-    const areas = catalogue.areas.map(({ id, name, source, parts }) => ({
-      id, name, source,
-      parts: parts.map(({ bounds, ringRanges }) => ({
-        bounds,
-        rings: ringRanges.flatMap(([pack, start, end]) => marineRingPacks[pack].slice(start, end)),
-      })),
-    }));
-    matcher = createMarineLabelMatcher(areas);
-  }
-  return matcher(lat, lon);
+  return marineLabels()(lat, lon).next().value;
+}
+
+/** A fine island exclusion can be smaller than a pixel of the ocean mask. */
+export function inMarineLabelHole(lat: number, lon: number) {
+  return Boolean(marineLabels()(lat, lon, true).next().value);
 }
 
 /** Searchable catalogue entries, independent of the two-character issuance-prefix registry. */

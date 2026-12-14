@@ -35,6 +35,7 @@ interface MapLayersMenuProps {
   setIsNauticalMode: (m: boolean) => void;
   isSeaTypeMode: boolean;
   setIsSeaTypeMode: (m: boolean) => void;
+  openSeaCodes: () => void;
   is3DEnabled: boolean;
   setIs3DEnabled: (m: boolean) => void;
   isDisasterMode: boolean;
@@ -67,6 +68,7 @@ export const MapLayersMenu: React.FC<MapLayersMenuProps> = ({
   setIsNauticalMode,
   isSeaTypeMode,
   setIsSeaTypeMode,
+  openSeaCodes,
   is3DEnabled,
   setIs3DEnabled,
   isDisasterMode,
@@ -300,6 +302,16 @@ export const MapLayersMenu: React.FC<MapLayersMenuProps> = ({
                         <span className={cn("text-[8px] font-bold uppercase tracking-wider text-center leading-tight", isSeaTypeMode ? "text-cyan-600" : "text-slate-500")}>
                           Sea Context
                         </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={openSeaCodes}
+                        className="flex flex-col items-center gap-1.5 shrink-0 snap-start w-12 md:w-14"
+                      >
+                        <span className="grid h-12 w-12 place-items-center rounded-xl border-2 border-slate-100 bg-slate-50 font-mono text-xs font-bold text-slate-700 hover:bg-blue-50 md:h-14 md:w-14">
+                          10 / 6
+                        </span>
+                        <span className="text-center text-[8px] font-bold uppercase tracking-wider text-slate-600">Sea codes</span>
                       </button>
                     </div>
                   </section>

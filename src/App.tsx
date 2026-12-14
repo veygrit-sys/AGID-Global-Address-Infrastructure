@@ -40,6 +40,7 @@ LANGUAGES,
 normalizeAddressText,
 translateAddressOpenSource
 } from './lib/addressUtils';
+import { displayAGID, looksLikeSeaReference, seaCodeRegistryEntries } from './lib/seaReference';
 import { confirmedSelectionCountry, decodeAgidToResult, deviceAgidSelection, getAgidCoordinates, looksLikeAGID16, restoreAgidSelection } from './lib/agidSelection';
 import type { BuildingNameCandidate } from './lib/buildingName';
 import type { MapAddressFeatureCandidate } from './lib/mapFeatureAddress';
@@ -562,7 +563,7 @@ export default function App() {
       return {
         lat: clickedAgid.lat,
         lon: clickedAgid.lon,
-        label: clickedAgid.id,
+        label: displayAGID(clickedAgid),
         key: clickedAgid.id,
       };
     }
@@ -572,7 +573,7 @@ export default function App() {
       label: 'Map center',
       key: `${lat.toFixed(5)},${lng.toFixed(5)}`,
     };
-  }, [clickedAgid?.id, clickedAgid?.lat, clickedAgid?.lon, lat, lng]);
+  }, [clickedAgid?.id, clickedAgid?.seaReference?.text, clickedAgid?.lat, clickedAgid?.lon, lat, lng]);
 
   const droneMissionOrigin = useMemo(() => {
     if (origin) {
@@ -724,7 +725,7 @@ export default function App() {
   const [showFullSeaRegistry, setShowFullSeaRegistry] = useState(false);
   const [showFullCountryRegistry, setShowFullCountryRegistry] = useState(false);
   const fullSeaRegistry = useMemo(
-    () => showFullSeaRegistry ? generateFullSeaRegistry() : [],
+    () => showFullSeaRegistry ? [...seaCodeRegistryEntries(), ...generateFullSeaRegistry()] : [],
     [showFullSeaRegistry],
   );
   const fullCountryRegistry = useMemo(
@@ -1167,7 +1168,8 @@ export default function App() {
         });
       }
       setClickedAgid(prev => {
-        if (prev?.id === decoded.id && prev.coordinateSource === 'cell') return prev;
+        if (prev?.id === decoded.id && prev.coordinateSource === 'cell'
+          && prev.seaReference?.text === decoded.seaReference?.text) return prev;
         return decoded;
       });
     } catch (e) {
@@ -1205,7 +1207,9 @@ export default function App() {
     // Title / AGID
     ctx.fillStyle = '#2563eb'; // blue-600
     ctx.font = 'bold 36px monospace';
-    ctx.fillText(`${clickedAgid.id.slice(0, 2)} ${clickedAgid.id.slice(2)}`, padding, qrCanvas.height + padding + 20);
+    const reference = displayAGID(clickedAgid);
+    const cardLabel = clickedAgid.seaReference ? reference : `${clickedAgid.id.slice(0, 2)} ${clickedAgid.id.slice(2)}`;
+    ctx.fillText(cardLabel, padding, qrCanvas.height + padding + 20, qrCanvas.width);
 
     // Region Name
     ctx.fillStyle = '#64748b'; // slate-500
@@ -1234,8 +1238,9 @@ export default function App() {
     // Save to list
     const newQr = {
       id: clickedAgid.id,
+      ...(clickedAgid.seaReference && { seaReference: clickedAgid.seaReference }),
       ...(includePreciseQrLocation ? { lat: clickedAgid.lat, lon: clickedAgid.lon } : {}),
-      address: includePreciseQrLocation ? (islandReference ?? clickedAddress) : `${clickedAgid.id} public address reference`,
+      address: includePreciseQrLocation ? (islandReference ?? clickedAddress) : `${reference} public address reference`,
       regionName: regionLabel,
       savedAt: new Date().toISOString(),
       imageData: url // Store the preview or just the ID reference? Keeping reference is lighter, but image is what was requested?
@@ -1301,6 +1306,7 @@ export default function App() {
     const { islandReference, regionLabel } = selectedMapReferences(agidData, appLanguage);
     const newEntry = {
       id: agidData.id,
+      ...(agidData.seaReference && { seaReference: agidData.seaReference }),
       coordinateSource: agidData.coordinateSource ?? 'pin',
       accuracyMeters: agidData.accuracyMeters,
       lat: agidData.lat,
@@ -1340,11 +1346,14 @@ export default function App() {
     try {
       const shareData = {
         title: 'Geogrid Explorer',
-        text: `Check out this location on Geogrid Explorer: ${clickedAgid?.id || 'Global Grid'}`,
+        text: `Check out this location on Geogrid Explorer: ${clickedAgid ? displayAGID(clickedAgid) : 'Global Grid'}`,
         url: window.location.href,
       };
       if (navigator.share) {
         await navigator.share(shareData);
+      } else if (clickedAgid?.seaReference) {
+        await navigator.clipboard.writeText(displayAGID(clickedAgid));
+        showAlert("AGID Copied", "The marine reference has been copied to your clipboard.");
       } else {
         await navigator.clipboard.writeText(window.location.href);
         showAlert("Link Copied", "Share link has been copied to your clipboard.");
@@ -2017,7 +2026,7 @@ export default function App() {
   const fetchAddressForLang = React.useCallback(async (l: number, n: number, langCode: string, isClicked: boolean, countryCode: string = '', isHighPrecision: boolean = false) => {
     try {
       if (!externalAddressDataEnabled) {
-        const localOnly = `${countryCode || 'AGID'} ${encodeAGID(l, n).id}`;
+        const localOnly = `${countryCode || 'AGID'} ${displayAGID(encodeAGID(l, n))}`;
         if (isClicked) {
           setClickedAddressMap(prev => {
             if (prev[langCode] === localOnly) return prev;
@@ -2095,7 +2104,7 @@ export default function App() {
     const countryHint = confirmedSelectionCountry(selection);
 
     if (!externalAddressDataEnabled) {
-      const localOnly = `${countryHint || 'AGID'} ${selection.id}`;
+      const localOnly = `${countryHint || 'AGID'} ${displayAGID(selection)}`;
       if (isClicked) {
         setClickedAddress(prev => prev !== localOnly ? localOnly : prev);
         setClickedAddressLang(prev => prev !== 'AGID' ? 'AGID' : prev);
@@ -2374,7 +2383,7 @@ export default function App() {
     }
 
     // Skip if it looks like a lat/lng or AGID
-    if (searchQuery.match(/^(-?\d+\.?\d*)\s*,\s*(-?\d+\.?\d*)$/) || toLegacyAGID(searchQuery) || looksLikeAGID16(searchQuery) || searchQuery.match(/^[A-Z]{2,4}[A-Z2-9]{8,10}$/)) {
+    if (searchQuery.match(/^(-?\d+\.?\d*)\s*,\s*(-?\d+\.?\d*)$/) || toLegacyAGID(searchQuery) || looksLikeAGID16(searchQuery) || looksLikeSeaReference(searchQuery) || searchQuery.match(/^[A-Z]{2,4}[A-Z2-9]{8,10}$/)) {
       setSearchResults([]);
       return;
     }
@@ -2630,15 +2639,18 @@ export default function App() {
     setIsSearching(true);
     setSearchResults([]);
     try {
-      // 1. Check Saved QRs first
-      const matchedQrs = savedQrs.filter(q =>
-        q.id.toLowerCase() === query.toLowerCase() ||
-        (q.id.toLowerCase().includes(query.toLowerCase()) && query.length >= 4)
+      // Never let a partial saved ID hide an explicit position or an invalid sea pair.
+      const marineQuery = looksLikeSeaReference(query) && !toLegacyAGID(query);
+      const matchedQrs = marineQuery ? [] : savedQrs.filter(q =>
+        Number.isFinite(q.lat) && Number.isFinite(q.lon) && (
+          q.id.toLowerCase() === query.toLowerCase() ||
+          (q.id.toLowerCase().includes(query.toLowerCase()) && query.length >= 4)
+        )
       );
 
       if (matchedQrs.length > 0 && query.length >= 4) {
         const qrResults = matchedQrs.map(q => ({
-          display_name: `${q.id} - ${q.address || q.regionName}`,
+          display_name: `${displayAGID(q)} - ${q.address || q.regionName}`,
           lat: q.lat.toString(),
           lon: q.lon.toString(),
           type: 'saved_qr',
@@ -2672,8 +2684,12 @@ export default function App() {
       const compactLegacy = /^[A-Za-z0-9]+(?:[- ][A-Za-z0-9]+)+$/.test(query.trim())
         ? query.trim().replace(/[- ]/g, '')
         : '';
-      const mapId = legacyId || (compactLegacy.length === 12 ? compactLegacy : null);
+      const mapId = legacyId || (marineQuery ? query : compactLegacy.length === 12 ? compactLegacy : null);
       const decoded = mapId ? decodeAgidToResult(mapId) : null;
+      if (marineQuery && !decoded) {
+        showAlert("Invalid AGID", "Check the 10-character marine position and its optional / sea code.");
+        return;
+      }
       if (decoded) {
         setIsManualSelection(true);
         setClickedAgid(decoded);
@@ -2806,6 +2822,13 @@ export default function App() {
         }
       }
     } catch (e) {}
+
+    if (looksLikeSeaReference(result) && !toLegacyAGID(result)) {
+      setSearchQuery(result);
+      setIsQrScanning(false);
+      await performSearch(result);
+      return;
+    }
 
     if (result.startsWith('agid:drone:')) {
       const {
@@ -4748,7 +4771,7 @@ export default function App() {
     const center = map.current.getCenter();
     const result = encodeAGID(center.lat, center.lng);
     updateGrid(result, clickedAgid || undefined, 4, true);
-  }, [zoom, mapPitch, mapBearing, isGridVisible, clickedAgid?.id, isMapLoaded, mapStyle, gridOpacityLevel]);
+  }, [zoom, mapPitch, mapBearing, isGridVisible, clickedAgid?.id, clickedAgid?.seaReference?.text, isMapLoaded, mapStyle, gridOpacityLevel]);
 
   useEffect(() => {
     if (!map.current || !isMapLoaded) return;
@@ -5140,6 +5163,10 @@ export default function App() {
             setIsNauticalMode={setIsNauticalMode}
             isSeaTypeMode={isSeaTypeMode}
             setIsSeaTypeMode={setIsSeaTypeMode}
+            openSeaCodes={() => {
+              setShowStyleMenu(false);
+              setShowFullSeaRegistry(true);
+            }}
             is3DEnabled={is3DEnabled}
             setIs3DEnabled={setIs3DEnabled}
             isDisasterMode={isDisasterMode}
@@ -5398,6 +5425,13 @@ export default function App() {
             registry={fullSeaRegistry}
             onClose={() => setShowFullSeaRegistry(false)}
             onSelect={(item) => {
+              if (item.seaCode) {
+                const pin = encodeAGID(item.lat, item.lon);
+                setIsAgidPinnedToGps(false);
+                setIsManualSelection(true);
+                setClickedAgid(pin);
+                setClickedAddress(item.name);
+              }
               map.current?.flyTo({ center: [item.lon, item.lat], zoom: 12 });
               setShowFullSeaRegistry(false);
               setShowResources(false);

@@ -34,6 +34,8 @@ test('writes shared spec, manifests, and API files for publishable SDKs', async 
     assert.match(spec, /"totalLength": 12/);
     const publishedSpec = JSON.parse(await readFile(new URL('../sdk/agid-spec/agid-spec.json', import.meta.url), 'utf8'));
     assert.equal(publishedSpec.checksummedExtension.totalLength, 16);
+    assert.deepEqual(JSON.parse(spec).marineReference, publishedSpec.marineReference);
+    assert.equal(publishedSpec.marineReference.example, '0GRP5EKET3 / 1S0001');
     assert.deepEqual(JSON.parse(spec).checksummedExtension, publishedSpec.checksummedExtension);
     assert.match(spec, /"profile": "agid-public-security-v1"/);
     assert.match(spec, /"sdkValidationApi"/);

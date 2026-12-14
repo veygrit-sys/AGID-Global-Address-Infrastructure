@@ -36,8 +36,9 @@ JSON output:
 npm run agid -- encode --lat <latitude> --lon <longitude> --json --pretty
 ```
 
-The default output is the 12-character ID. Select the 16-character
-checksummed form with `--id-length 16` on `encode` or `batch encode`.
+The default text output uses a marine reference at sea and the 12-character
+ID elsewhere. To request an existing ID format explicitly, use `--id-length 12`
+or `--id-length 16` on `encode` or `batch encode`.
 
 ```bash
 npm run agid -- encode --lat 35.681236 --lon 139.767125 --id-length 16 --json
@@ -47,6 +48,27 @@ The CLI accepts either width for decoding, validation, polygon output, and
 local resolution. The 16-character form also accepts four groups of four
 characters, such as `JP05-AV8T-JGHD-1MEQ`. The first 12 characters address
 the same cell, and the final four carry a version and typing-error check.
+
+### Marine references
+
+```bash
+npm run agid -- encode --lat 57 --lon 3
+npm run agid -- decode '0GRP5EKET3 / 1S0001' --json
+npm run agid -- validate 0GRP5EKET3/1S0001 --json
+npm run agid -- resolve 0GRP5EKET3 --json
+```
+
+The first line of the default text output is `AGID: 0GRP5EKET3 / 1S0001`.
+The position identifies the cell. The sea code names the North Sea.
+Use the slash with a code. A bare 16-character input always goes through
+the existing AGID16 version and CRC checks.
+
+For compatibility, JSON `encode` and `resolve` keep the storage ID in `id`
+and expose the display string in `seaReference.text` on each marine result.
+The same object is available in GeoJSON properties. `decode` echoes a marine
+input in canonical form and returns the cell centre. `validate` checks the
+position and any supplied code using the [local marine catalogue](global-marine-areas.md#marine-references).
+There is no checksum on a marine reference.
 
 ### Decode
 

@@ -35,7 +35,7 @@ function getMajorCategory(item: any) {
 
 export function FullSeaRegistryView({ registry, onClose, onSelect }: { registry: any[], onClose: () => void, onSelect: (item: any) => void }) {
   const [search, setSearch] = useState("");
-  const [typeFilter, setTypeFilter] = useState<'all' | 'Named Sea' | 'Marine label' | 'Ocean Segment'>('all');
+  const [typeFilter, setTypeFilter] = useState<'all' | 'Sea code' | 'Named Sea' | 'Marine label' | 'Ocean Segment'>('Sea code');
   const [areaFilter, setAreaFilter] = useState('all');
   const [sortBy, setSortBy] = useState<'name' | 'id' | 'prefix'>('prefix');
 
@@ -50,7 +50,7 @@ export function FullSeaRegistryView({ registry, onClose, onSelect }: { registry:
       .filter(item => {
         const matchesSearch = item.id.toLowerCase().includes(search.toLowerCase()) || 
                              item.name.toLowerCase().includes(search.toLowerCase()) ||
-                             item.prefix.toLowerCase().includes(search.toLowerCase());
+                             (item.seaCode || item.prefix).toLowerCase().includes(search.toLowerCase());
         const matchesType = typeFilter === 'all' || item.type === typeFilter;
         const matchesArea = areaFilter === 'all' || item.area === areaFilter;
         return matchesSearch && matchesType && matchesArea;
@@ -58,7 +58,7 @@ export function FullSeaRegistryView({ registry, onClose, onSelect }: { registry:
       .sort((a, b) => {
         if (sortBy === 'name') return a.name.localeCompare(b.name);
         if (sortBy === 'id') return a.id.localeCompare(b.id);
-        return a.prefix.localeCompare(b.prefix);
+        return (a.seaCode || a.prefix).localeCompare(b.seaCode || b.prefix);
       });
   }, [registry, search, typeFilter, areaFilter, sortBy]);
 
@@ -92,7 +92,7 @@ export function FullSeaRegistryView({ registry, onClose, onSelect }: { registry:
           <div className="min-w-0">
             <h2 className="text-base md:text-lg font-black text-slate-900 tracking-tight line-clamp-1">AGID Sea Context</h2>
             <p className="text-[9px] md:text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-0.5 truncate">
-              Global Maritime • {filtered.length} Regions
+              {filtered.length} {typeFilter === 'Sea code' ? 'sea codes · representative points' : 'entries'}
             </p>
           </div>
         </div>
@@ -111,7 +111,7 @@ export function FullSeaRegistryView({ registry, onClose, onSelect }: { registry:
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 group-focus-within:text-blue-500 transition-colors" />
             <input 
               type="text" 
-              placeholder="Search by name, area ID, or prefix..."
+              placeholder="Search by name, sea code or area ID..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 pl-10 pr-4 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
@@ -119,7 +119,7 @@ export function FullSeaRegistryView({ registry, onClose, onSelect }: { registry:
           </div>
           
           <div className="flex items-center gap-2 overflow-x-auto pb-1 md:pb-0 scrollbar-hide">
-            {['all', 'Named Sea', 'Marine label', 'Ocean Segment'].map((type) => (
+            {['Sea code', 'all', 'Named Sea', 'Marine label', 'Ocean Segment'].map((type) => (
               <button
                 key={type}
                 onClick={() => setTypeFilter(type as any)}
@@ -153,7 +153,7 @@ export function FullSeaRegistryView({ registry, onClose, onSelect }: { registry:
           <span className="uppercase tracking-widest shrink-0">Sort By:</span>
           <div className="flex items-center gap-1">
             {[
-              { id: 'prefix', label: 'AGID Prefix' },
+              { id: 'prefix', label: 'Code' },
               { id: 'id', label: 'Area ID' },
               { id: 'name', label: 'Name' }
             ].map((opt) => (
@@ -184,8 +184,8 @@ export function FullSeaRegistryView({ registry, onClose, onSelect }: { registry:
             >
               <div className="min-w-0">
                 <div className="flex items-center gap-2 mb-1.5">
-                  {item.prefix && <span className="px-2.5 py-1 bg-blue-50 text-blue-600 rounded-lg font-mono text-[11px] font-black border border-blue-100 group-hover:bg-blue-600 group-hover:text-white group-hover:border-blue-600 transition-all">
-                    {item.prefix}
+                  {(item.seaCode || item.prefix) && <span className="px-2.5 py-1 bg-blue-50 text-blue-600 rounded-lg font-mono text-[11px] font-black border border-blue-100 group-hover:bg-blue-600 group-hover:text-white group-hover:border-blue-600 transition-all">
+                    {item.seaCode || 'Legacy ' + item.prefix}
                   </span>}
                   <span className="px-2.5 py-1 bg-slate-50 text-slate-500 rounded-lg font-mono text-[11px] font-black border border-slate-100">
                     {item.id}
