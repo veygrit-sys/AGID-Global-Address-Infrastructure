@@ -36,6 +36,8 @@ These should be treated as primary or near-primary sources.
 | Verification boundary | `address-morphism-verification-boundaries.md` | Important for avoiding overclaiming. |
 | AGID standard | `agid-standard.md` | Implementation and public specification candidate. |
 | AGID spec v0.1 RC | `agid-spec-v0.1-rc.md` | Release-candidate boundary, conformance levels, public/private scope, release gates, and known limitations. |
+| AGID-S media experiments | [QR and NFC](research/agid-s-transport/README.md) | Synthetic capacity measurements and offline comparison. |
+| AGID-S lifecycle | [Five experiments](research/agid-s-lifecycle/README.md) | Key rotation, single use, offline revocation, authorization handoff and key provisioning. |
 | AGID/AOID paper | `agid-aoid-application-paper-en-v1.md` | Application layer paper. |
 | ZK address paper | `zk-address-predicate-paper-en-v1.md` | Separate paper for zero-knowledge address predicates. |
 | ZK address eligibility model | `zk-address-eligibility-model-ja.md` | Japanese implementation model for Ethereum-style ZK address eligibility, delivery proofs, anonymous shipping, nullifiers, and on-chain/off-chain boundaries. |

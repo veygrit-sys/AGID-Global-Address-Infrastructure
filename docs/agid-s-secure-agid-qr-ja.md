@@ -112,3 +112,10 @@ Chain / registry: revocation, freshness, issuer trust, used status only
 - issuer trust、revocation、freshness、used status registry との統合。
 - mobile / browser QR scan と Web NFC 実測。
 - 鍵ローテーションと複数受信者向け envelope。
+
+## 8. 実験記録
+
+- [QR・NFCの容量と元の封筒への復元](research/agid-s-transport/README.md)で、8用途と鍵ID長48通りを比較した。
+- [発行から引渡しまでの5つの実験](research/agid-s-lifecycle/README.md)で、鍵の切替、一回利用、切断中の失効、住所通信プロトコルとの連携、耐量子暗号への移行を検証した。
+
+実験には合成データを使用した。追加形式のX1とX2、受付側の判定、事前の鍵配布は研究段階にあり、現行V1の公開仕様と本体の動作に変更はない。
