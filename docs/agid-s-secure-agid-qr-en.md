@@ -112,3 +112,10 @@ Remaining implementation work:
 - integration with issuer trust, revocation, freshness, and used-status registries;
 - mobile/browser QR scan and Web NFC measurements;
 - key rotation and multi-recipient envelopes.
+
+## 8. Reproducible experiments
+
+- [QR and NFC capacity](research/agid-s-transport/README.md) compares 384 combinations of purpose and key label length.
+- [Five lifecycle experiments](research/agid-s-lifecycle/README.md) cover key rotation, single-use authorization, revocation while offline, authorization handoff, and post-quantum key provisioning.
+
+These local studies use synthetic data. X1 and X2 are experimental encodings. The V1 API and wire format remain unchanged. The studies do not cover physical readers, real deliveries or deployed key management.
