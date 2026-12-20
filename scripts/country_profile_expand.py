@@ -4,6 +4,8 @@ import argparse,csv,gzip,io,json,math,zipfile,urllib.request,urllib.parse,hashli
 import country_profile_sync as base
 CODES=base.CODES
 SOURCES={
+ "ourairports":("https://davidmegginson.github.io/ourairports-data/airports.csv","https://ourairports.com/data/","OurAirports public domain, non-closed airport types only; not official inventory"),
+ "un_households":("https://www.un.org/development/desa/pd/sites/www.un.org.development.desa.pd/files/undesa_pd_2022_hh-size-composition.xlsx","https://www.un.org/development/desa/pd/data/household-size-and-composition","United Nations DESA Database on Household Size and Composition 2022; CC BY 3.0 IGO"),
  "libaddressinput":("https://raw.githubusercontent.com/google/libaddressinput/master/testdata/countryinfo.txt","https://github.com/google/libaddressinput","Google libaddressinput CC BY 4.0 test fixture; not current official address evidence"),
  "un_wpp":("https://population.un.org/wpp/assets/Excel%20Files/1_Indicator%20(Standard)/CSV_FILES/WPP2024_Demographic_Indicators_Medium.csv.gz","https://population.un.org/wpp/","UN DESA WPP 2024 medium variant"),
  "worldpop":("https://api.worldpop.org/v3/countries?year=2025","https://www.worldpop.org/","WorldPop v3, 2025 model estimate"),
@@ -123,6 +125,33 @@ def parse(name,b,profiles):
   for cc,entities in items.items():
    val(out,cc,"wikidata_entities",sorted(entities),name)
    if len(entities)==1:val(out,cc,"wikidata_official_language_candidates",sorted(next(iter(entities.values()))),name)
+ elif name=="ourairports":
+  dist=collections.defaultdict(collections.Counter)
+  for r in csv.DictReader(io.StringIO(b.decode("utf-8-sig"))):
+   if r["iso_country"] in CODES and r["type"] in {"small_airport","medium_airport","large_airport"}:dist[r["iso_country"]][r["type"]]+=1
+  for cc,types in dist.items():
+   val(out,cc,"ourairports_listed_airport_types",dict(types),name)
+   val(out,cc,"ourairports_listed_airports",sum(types.values()),name)
+ elif name=="un_households":
+  import openpyxl
+  w=openpyxl.load_workbook(io.BytesIO(b),read_only=True,data_only=True)
+  groups=collections.defaultdict(list)
+  try:
+   for r in w["HH size and composition 2022"].iter_rows(min_row=6,values_only=True):
+    loc,date,value=r[1],r[3],r[4]
+    if not isinstance(loc,int) or not isinstance(value,(int,float)) or value<=0:continue
+    cc=m49.get(loc)
+    if cc not in CODES:continue
+    try:year=date.year if hasattr(date,"year") else int(str(date).split("/")[-1])
+    except (ValueError,TypeError):continue
+    if 1960<=year<=2022:groups[cc].append((year,float(value),str(r[2])))
+  finally:w.close()
+  for cc,ls in groups.items():
+   year=max(r[0] for r in ls)
+   rows=sorted({(v,src) for y,v,src in ls if y==year})
+   val(out,cc,"un_household_size_latest_year_candidates",[{"value":v,"survey":src} for v,src in rows],name,year)
+   values={v for v,src in rows}
+   if len(values)==1:val(out,cc,"un_average_household_size",values.pop(),name,year)
  elif name=="libaddressinput":
   for line in b.decode("utf-8").splitlines():
    k,sep,v=line.partition("=")
