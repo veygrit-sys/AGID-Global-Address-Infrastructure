@@ -159,11 +159,24 @@ export default defineConfig(({ mode }) => {
           cleanupOutdatedCaches: true,
           clientsClaim: true,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,webmanifest,woff2}'],
-          globIgnores: ['assets/[A-Z][A-Z]*-*.js', 'assets/geography-frontier-*.js'],
+          globIgnores: [
+            'assets/[A-Z][A-Z]*-*.js', 'assets/geography-frontier-*.js',
+            'assets/vendor-openlayers-*.{js,css}', 'assets/openLayersGrid-*.{js,css}',
+          ],
           navigateFallback: '/index.html',
           navigateFallbackDenylist: [/^\/api\//, /^\/embed(?:\/|$)/],
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
           runtimeCaching: [
+            {
+              // Cache the optional renderer after first use, without downloading it on install.
+              urlPattern: /\/assets\/(?:vendor-openlayers|openLayersGrid)-[\w-]+\.(?:js|css)$/,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'agid-2d-renderer-v1',
+                expiration: { maxEntries: 8, maxAgeSeconds: 60 * 60 * 24 * 90 },
+                cacheableResponse: { statuses: [200] },
+              },
+            },
             {
               urlPattern: /\/assets\/geography-frontier-(?:lines|sides)-\d+-[\w-]+\.js$/,
               handler: 'CacheFirst',

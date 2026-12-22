@@ -240,6 +240,22 @@ http://localhost:3000/api/v1/openapi.json
 
 Legacy `/api` routes remain available as compatibility aliases while external clients migrate to `/api/v1`.
 
+### 2D map and local lookup
+
+Open [the 2D map](http://localhost:3000/?map=2d) to use OpenLayers directly.
+The standard map also switches to this view if MapLibre cannot initialize WebGL.
+Tile and network errors leave the active map in place.
+
+Enter a 12- or 16-character AGID, a marine reference, or a latitude and longitude such as
+`43.0687, 141.3508` (Sapporo, `JP0KXTP57XRZ`). Tap the grid or pan with the arrow
+keys and press Enter to select the center. The outline shows the selected cell and
+its neighbors. A decoded cell gives a reference point within the cell.
+Polar coordinates can be converted outside the visible Web Mercator range.
+
+The 2D view resolves IDs locally, even if its optional renderer fails to load.
+Background imagery is off by default. Enabling it requests tiles for the visible
+area from OpenStreetMap. No other Veygrit service is required for this lookup.
+
 ### Lightweight Embed
 
 For iframe and WebView integrations, use the standalone embed page instead of loading the full map application bundle:

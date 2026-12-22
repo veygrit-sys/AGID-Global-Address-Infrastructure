@@ -4,6 +4,8 @@ Globe,
 Ruler,
 Trash2} from 'lucide-react';
 import maplibregl from 'maplibre-gl';
+import { GridFallback } from './components/GridFallback';
+import { isWebGLStartupFailure } from './lib/gridFallback';
 import { installJapaneseIslandMapStyle } from './lib/japaneseIslandMapStyle';
 import { mapSearchDisplayResults, selectedMapReferences } from './lib/islandSearchDisplay';
 import React,{ useEffect,useMemo,useRef,useState } from 'react';
@@ -158,7 +160,23 @@ function keepPreviousIfJsonEqual<T>(previous: T, next: T): T {
 import { CenterActionButton } from './components/Overlays';
 
 export default function App() {
+  const [mode, setMode] = useState<'primary' | 'requested' | 'unavailable'>(() =>
+    new URLSearchParams(window.location.search).get('map') === '2d' ? 'requested' : 'primary');
+  const [lastGridPoint, setLastGridPoint] = useState<AGIDResult | null>(null);
+  if (mode !== 'primary') {
+    return <GridFallback unavailable={mode === 'unavailable'} previous={lastGridPoint}
+      retry={point => {
+        // Keep a failed retry local. Never pass a 2D query to the primary geocoder.
+        setLastGridPoint(point);
+        setMode('primary');
+      }} />;
+  }
+  return <PrimaryMap onWebGLFailure={() => setMode('unavailable')} />;
+}
+
+function PrimaryMap({ onWebGLFailure }: { onWebGLFailure: () => void }) {
   const mapContainer = useRef<HTMLDivElement>(null);
+  const webGLFailed = useRef(false);
   const map = useRef<maplibregl.Map | null>(null);
   const gridWorker = useRef<Worker | null>(null);
   const isSelectingResult = useRef(false);
@@ -3172,22 +3190,31 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (map.current) return;
+    if (map.current || webGLFailed.current) return;
     if (!mapContainer.current) return;
 
     registerPmtilesProtocol(maplibregl);
 
-    map.current = new maplibregl.Map(buildMapLibreOptions({
-      container: mapContainer.current,
-      style: resolveBandwidthSafeMapStyle(mapStyle, mapBandwidthMode),
-      satelliteStyle: SATELLITE_STYLE,
-      center: [lng, lat],
-      zoom: zoom,
-      pitch: lowBandwidthMapModeRef.current ? 0 : mapPitch,
-      bearing: mapBearing,
-      projection: lowBandwidthMapModeRef.current ? 'mercator' : projection,
-      lowBandwidth: lowBandwidthMapModeRef.current,
-    }) as any);
+    try {
+      map.current = new maplibregl.Map(buildMapLibreOptions({
+        container: mapContainer.current,
+        style: resolveBandwidthSafeMapStyle(mapStyle, mapBandwidthMode),
+        satelliteStyle: SATELLITE_STYLE,
+        center: [lng, lat],
+        zoom: zoom,
+        pitch: lowBandwidthMapModeRef.current ? 0 : mapPitch,
+        bearing: mapBearing,
+        projection: lowBandwidthMapModeRef.current ? 'mercator' : projection,
+        lowBandwidth: lowBandwidthMapModeRef.current,
+      }) as any);
+    } catch (error) {
+      if (!isWebGLStartupFailure(error)) throw error;
+      // MapLibre may already have inserted a canvas. Unmount the entire primary
+      // tree, including its worker, instead of passing an OL map to GL hooks.
+      webGLFailed.current = true;
+      onWebGLFailure();
+      return;
+    }
 
     installJapaneseIslandMapStyle(map.current, maplibregl.Marker);
 
