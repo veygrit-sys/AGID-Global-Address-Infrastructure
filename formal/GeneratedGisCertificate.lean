@@ -39,11 +39,11 @@ theorem current_gis_certificate_accepted :
     AMT.GisCertificateAccepted currentGisCertificate := {
   geometryChecked := True.intro,
   sourceRegistryChecked := True.intro,
-  errorWithinBudget := by native_decide,
-  warningWithinBudget := by native_decide,
-  zeroErrorBudget := by native_decide,
-  enoughFeatures := by native_decide,
-  enoughSources := by native_decide,
+  errorWithinBudget := by decide,
+  warningWithinBudget := by decide,
+  zeroErrorBudget := by decide,
+  enoughFeatures := by decide,
+  enoughSources := by decide,
 }
 
 theorem current_gis_certificate_has_no_errors :
@@ -52,14 +52,14 @@ theorem current_gis_certificate_has_no_errors :
 
 theorem current_gis_feature_floor_met :
     currentGisMinFeatureCount <= currentGisFeatureCount := by
-  native_decide
+  decide
 
 theorem current_gis_source_floor_met :
     currentGisMinRegisteredSourceCount <= currentGisRegisteredSourceCount := by
-  native_decide
+  decide
 
 theorem current_gis_warning_budget_met :
     currentGisWarningCount <= currentGisMaxWarnings := by
-  native_decide
+  decide
 
 end AMT.GeneratedGisCertificate
