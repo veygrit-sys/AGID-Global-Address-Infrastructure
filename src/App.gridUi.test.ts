@@ -132,7 +132,11 @@ test('places the AGID panel at the mobile bottom and desktop right edge', () => 
 test('identifies the selected AGID with a dedicated outline and labelled map marker', () => {
   assert.match(gridHookSource, /getAgidSelectionHaloPaint/);
   assert.match(gridHookSource, /getAgidSelectionOutlinePaint/);
-  assert.match(gridHookSource, /AGID \$\{selectedResult\.id\}/);
+  // Both maps preserve the explicit sea code when a marine reference is present.
+  assert.match(gridHookSource, /AGID \$\{displayAGID\(selectedResult\)\}/);
+  const fallback = readFileSync(join(here, 'components', 'GridFallback.tsx'), 'utf8');
+  assert.match(fallback, /displayAGID\(point\)/);
+  assert.match(fallback, /navigator\.clipboard\.writeText\(label\)/);
 });
 
 test('keeps checking grid coverage inside throttled pan updates', () => {
